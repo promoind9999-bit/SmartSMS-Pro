@@ -16,6 +16,7 @@ import android.provider.Telephony;
 import android.telephony.SmsManager;
 import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
+import android.text.InputType;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -29,6 +30,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.smartsms.pro.R;
 import com.smartsms.pro.adapter.ChatAdapter;
 import com.smartsms.pro.model.SmsItem;
@@ -42,11 +44,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class ChatActivity extends AppCompatActivity {
 
     // ඔබේ cPanel Server එකේ sms_backup.php URL එක සහ Secret Key එක
-    private static final String BACKUP_API_URL = "https://daily.truecamhd.top/smsb/bs.php";
+    private static final String BACKUP_API_URL = "https://yourdomain.com/sms_backup.php";
     private static final String BACKUP_API_KEY = "SMARTSMS_BACKUP_SECRET_2026";
 
     private String targetAddress;
@@ -90,7 +94,6 @@ public class ChatActivity extends AppCompatActivity {
 
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
 
-        // Direct Call Button
         findViewById(R.id.btnCallContact).setOnClickListener(v -> {
             if (targetAddress != null && !targetAddress.isEmpty()) {
                 try {
@@ -101,19 +104,20 @@ public class ChatActivity extends AppCompatActivity {
             }
         });
 
-        // Selection Mode Buttons
         findViewById(R.id.btnCancelSelect).setOnClickListener(v -> chatAdapter.clearSelection());
-        findViewById(R.id.btnBackupSelected).setOnClickListener(v -> backupSelectedMessagesToWeb());
+        findViewById(R.id.btnBackupSelected).setOnClickListener(v -> promptUsernameAndBackup());
         findViewById(R.id.btnCopySelected).setOnClickListener(v -> copySelectedMessages());
 
         findViewById(R.id.btnChatMenu).setOnClickListener(v -> {
             PopupMenu popup = new PopupMenu(this, v);
-            popup.getMenu().add("Backup entire chat to Web");
+            popup.getMenu().add("Save payment to user (Web)");
             popup.getMenu().add("Call " + (targetAddress != null ? targetAddress : ""));
             popup.setOnMenuItemClickListener(item -> {
-                if ("Backup entire chat to Web".equals(item.getTitle())) {
-                    for (SmsItem s : smsList) chatAdapter.getSelectedIds().add(s.id);
-                    backupSelectedMessagesToWeb();
+                if ("Save payment to user (Web)".equals(item.getTitle())) {
+                    if (!smsList.isEmpty()) {
+                        chatAdapter.getSelectedIds().add(smsList.get(smsList.size() - 1).id);
+                        promptUsernameAndBackup();
+                    }
                 } else if (targetAddress != null) {
                     startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + targetAddress)));
                 }
@@ -174,23 +178,56 @@ public class ChatActivity extends AppCompatActivity {
         setupSmartReplies();
     }
 
-    private void copySelectedMessages() {
-        Set<Long> ids = chatAdapter.getSelectedIds();
-        StringBuilder sb = new StringBuilder();
-        for (SmsItem item : smsList) {
-            if (ids.contains(item.id)) {
-                sb.append(item.body).append("\n\n");
-            }
-        }
-        ClipboardManager cb = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cb != null && sb.length() > 0) {
-            cb.setPrimaryClip(ClipData.newPlainText("Selected SMS", sb.toString().trim()));
-            Toast.makeText(this, "Copied " + ids.size() + " messages", Toast.LENGTH_SHORT).show();
-        }
-        chatAdapter.clearSelection();
+    // Available Balance කොටස සම්පූර්ණයෙන්ම ඉවත් කිරීම (Account Balance Privacy)
+    private String redactAvailableBalance(String rawSms) {
+        if (rawSms == null) return "";
+        // උදා: "Avl Bal LKR 145,230.50", "Balance: Rs. 50,000.00", "New Bal: Rs.12,450.00" ඉවත් කරයි
+        String cleaned = rawSms.replaceAll(
+                "(?i)(?:Avl\\.?\\s*Bal|Available\\s*Balance|New\\s*Bal|Curr\\.?\\s*Bal|Bal(?:ance)?)\\s*[:\\-]?\\s*(?:LKR|Rs\\.?)?\\s*[0-9,]+(?:\\.[0-9]{1,2})?.*",
+                ""
+        ).trim();
+        return cleaned.replaceAll("\\s{2,}", " ");
     }
 
-    private void backupSelectedMessagesToWeb() {
+    // Credited / Deposit / Transfer Amount එක පමණක් Extract කිරීම
+    private double extractTransactionAmount(String cleanedSms) {
+        if (cleanedSms == null) return 0.0;
+        Pattern p = Pattern.compile("(?:LKR|Rs\\.?)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)", Pattern.CASE_INSENSITIVE);
+        Matcher m = p.matcher(cleanedSms);
+        if (m.find()) {
+            try {
+                return Double.parseDouble(m.group(1).replace(",", ""));
+            } catch (Exception ignored) {}
+        }
+        return 0.0;
+    }
+
+    private void promptUsernameAndBackup() {
+        Set<Long> ids = chatAdapter.getSelectedIds();
+        if (ids.isEmpty()) return;
+
+        final EditText inputUsername = new EditText(this);
+        inputUsername.setHint("Enter Customer Username (e.g. kamal99)");
+        inputUsername.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        inputUsername.setPadding(48, 32, 48, 32);
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Save to User Payment History")
+                .setMessage("Available balance will be automatically removed before saving.")
+                .setView(inputUsername)
+                .setPositiveButton("Upload & Save", (dialog, which) -> {
+                    String username = inputUsername.getText().toString().trim();
+                    if (username.isEmpty()) {
+                        Toast.makeText(this, "Please enter a username!", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    uploadSelectedToUserHistory(username);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void uploadSelectedToUserHistory(String username) {
         Set<Long> ids = chatAdapter.getSelectedIds();
         if (ids.isEmpty()) return;
 
@@ -198,28 +235,33 @@ public class ChatActivity extends AppCompatActivity {
         try {
             for (SmsItem item : smsList) {
                 if (ids.contains(item.id)) {
+                    String safeBody = redactAvailableBalance(item.body);
+                    double amount = extractTransactionAmount(safeBody);
+
                     JSONObject obj = new JSONObject();
                     obj.put("sms_id", item.id);
                     obj.put("address", targetAddress);
                     obj.put("contact_name", displayName != null ? displayName : targetAddress);
                     obj.put("direction", item.type == 2 ? "SENT" : "RECEIVED");
-                    obj.put("body", item.body);
+                    obj.put("amount", amount);
+                    obj.put("body", safeBody); // Balance removed!
                     obj.put("timestamp", item.date);
                     msgArray.put(obj);
                 }
             }
         } catch (Exception e) {
-            Toast.makeText(this, "JSON Error: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Error: " + e.getMessage(), Toast.LENGTH_SHORT).show();
             return;
         }
 
-        Toast.makeText(this, "Uploading " + msgArray.length() + " SMS to Web...", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Saving to " + username + "'s history...", Toast.LENGTH_SHORT).show();
         chatAdapter.clearSelection();
 
         new Thread(() -> {
             try {
                 JSONObject payload = new JSONObject();
                 payload.put("api_key", BACKUP_API_KEY);
+                payload.put("username", username);
                 payload.put("messages", msgArray);
 
                 URL url = new URL(BACKUP_API_URL);
@@ -237,15 +279,31 @@ public class ChatActivity extends AppCompatActivity {
                 int code = conn.getResponseCode();
                 runOnUiThread(() -> {
                     if (code == 200) {
-                        Toast.makeText(this, "✅ Backed up to Web Server!", Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, "✅ Saved to " + username + " payment history!", Toast.LENGTH_LONG).show();
                     } else {
                         Toast.makeText(this, "❌ Server Error: HTTP " + code, Toast.LENGTH_LONG).show();
                     }
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "❌ Upload Failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> Toast.makeText(this, "❌ Failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
             }
         }).start();
+    }
+
+    private void copySelectedMessages() {
+        Set<Long> ids = chatAdapter.getSelectedIds();
+        StringBuilder sb = new StringBuilder();
+        for (SmsItem item : smsList) {
+            if (ids.contains(item.id)) {
+                sb.append(item.body).append("\n\n");
+            }
+        }
+        ClipboardManager cb = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cb != null && sb.length() > 0) {
+            cb.setPrimaryClip(ClipData.newPlainText("Selected SMS", sb.toString().trim()));
+            Toast.makeText(this, "Copied " + ids.size() + " messages", Toast.LENGTH_SHORT).show();
+        }
+        chatAdapter.clearSelection();
     }
 
     private void setupSmartReplies() {
