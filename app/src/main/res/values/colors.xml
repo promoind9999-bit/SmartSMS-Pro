@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="primary_blue">#0057B8</color>
+    <color name="primary_dark">#003E85</color>
+    <color name="primary_container">#DCE9FF</color>
+    <color name="on_primary_container">#001A40</color>
+    <color name="accent_teal">#00897B</color>
+    <color name="bg_surface">#F6F8FC</color>
+    <color name="card_white">#FFFFFF</color>
+    <color name="text_primary">#111827</color>
+    <color name="text_secondary">#6B7280</color>
+    <color name="badge_bank_bg">#E0F2FE</color>
+    <color name="badge_bank_text">#0369A1</color>
+    <color name="badge_otp_bg">#FEF3C7</color>
+    <color name="badge_otp_text">#B45309</color>
+    <color name="badge_promo_bg">#F3E8FF</color>
+    <color name="badge_promo_text">#7E22CE</color>
+    <color name="credit_green">#15803D</color>
+    <color name="debit_red">#B91C1C</color>
+    <color name="bubble_sent">#0057B8</color>
+    <color name="bubble_received">#FFFFFF</color>
+</resources>
