@@ -7,6 +7,7 @@ public class Conversation {
     public String snippet;
     public long date;
     public boolean isUnread;
+    public int unreadCount;
     public String category;     // PERSONAL, BANKING, OTP, PROMO
     public String extractedOtp; // e.g. "482910" or null
     public double bankAmount;   // e.g. 5000.00
