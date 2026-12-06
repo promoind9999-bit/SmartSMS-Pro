@@ -16,10 +16,12 @@ import android.provider.CallLog;
 import android.provider.ContactsContract;
 import android.provider.Telephony;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Menu;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
@@ -35,6 +37,7 @@ import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.snackbar.Snackbar;
 import com.smartsms.pro.R;
@@ -51,6 +54,9 @@ import java.util.Map;
 import java.util.Set;
 
 public class MainActivity extends AppCompatActivity {
+
+    public static final String DEFAULT_BACKUP_URL = "https://daily.truecamhd.top/smsb/bs.php";
+    public static final String DEFAULT_API_KEY    = "SMARTSMS_BACKUP_SECRET_2026";
 
     private final List<Conversation> allConversations = new ArrayList<>();
     private final List<Conversation> filteredConversations = new ArrayList<>();
@@ -96,6 +102,8 @@ public class MainActivity extends AppCompatActivity {
         EditText etSearch = findViewById(R.id.etSearch);
         ChipGroup chipGroupFilters = findViewById(R.id.chipGroupFilters);
         BottomNavigationView bottomNav = findViewById(R.id.bottomNav);
+
+        findViewById(R.id.btnAppSettings).setOnClickListener(v -> showWebSettingsDialog());
 
         bottomNav.getMenu().add(Menu.NONE, 0, 0, "Chats").setIcon(android.R.drawable.ic_dialog_email);
         bottomNav.getMenu().add(Menu.NONE, 1, 1, "Calls").setIcon(android.R.drawable.ic_menu_call);
@@ -169,7 +177,67 @@ public class MainActivity extends AppCompatActivity {
         checkPermissionsAndLoad();
     }
 
-    // Swipe Left = Archive | Swipe Right = Pin/Unpin
+    // Web Server Endpoint & Secret Key Settings Dialog
+    private void showWebSettingsDialog() {
+        String currentUrl = prefs.getString("backup_url", DEFAULT_BACKUP_URL);
+        String currentKey = prefs.getString("backup_api_key", DEFAULT_API_KEY);
+
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(48, 24, 48, 12);
+
+        TextView lblUrl = new TextView(this);
+        lblUrl.setText("Web Backup / Payment API URL:");
+        lblUrl.setTextSize(12f);
+        container.addView(lblUrl);
+
+        final EditText etUrl = new EditText(this);
+        etUrl.setText(currentUrl);
+        etUrl.setHint("https://daily.truecamhd.top/smsb/bs.php");
+        etUrl.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        container.addView(etUrl);
+
+        TextView lblKey = new TextView(this);
+        lblKey.setText("\nAPI Secret Key:");
+        lblKey.setTextSize(12f);
+        container.addView(lblKey);
+
+        final EditText etKey = new EditText(this);
+        etKey.setText(currentKey);
+        etKey.setHint("SMARTSMS_BACKUP_SECRET_2026");
+        etKey.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        container.addView(etKey);
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Web Server Settings")
+                .setView(container)
+                .setPositiveButton("Save Settings", (dialog, which) -> {
+                    String newUrl = etUrl.getText().toString().trim();
+                    String newKey = etKey.getText().toString().trim();
+                    if (newUrl.isEmpty()) newUrl = DEFAULT_BACKUP_URL;
+                    if (!newUrl.startsWith("http://") && !newUrl.startsWith("https://")) {
+                        newUrl = "https://" + newUrl;
+                    }
+                    if (newKey.isEmpty()) newKey = DEFAULT_API_KEY;
+
+                    prefs.edit()
+                            .putString("backup_url", newUrl)
+                            .putString("backup_api_key", newKey)
+                            .apply();
+                    Toast.makeText(this, "✅ Web Settings Saved!", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("Open Web Vault", (dialog, which) -> {
+                    String urlToOpen = etUrl.getText().toString().trim();
+                    String keyToUse  = etKey.getText().toString().trim();
+                    if (urlToOpen.isEmpty()) urlToOpen = DEFAULT_BACKUP_URL;
+                    if (!urlToOpen.startsWith("http")) urlToOpen = "https://" + urlToOpen;
+                    String fullDashUrl = urlToOpen + (urlToOpen.contains("?") ? "&" : "?") + "key=" + Uri.encode(keyToUse);
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fullDashUrl)));
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void setupSwipeGestures() {
         ItemTouchHelper.SimpleCallback swipeCallback = new ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT) {
             @Override
@@ -205,11 +273,11 @@ public class MainActivity extends AppCompatActivity {
                 textPaint.setTextSize(38f);
                 textPaint.setFakeBoldText(true);
 
-                if (dX > 0) { // Swipe Right -> Pin
+                if (dX > 0) {
                     paint.setColor(Color.parseColor("#008069"));
                     c.drawRect((float) itemView.getLeft(), (float) itemView.getTop(), dX, (float) itemView.getBottom(), paint);
                     c.drawText("📌 Pin / Unpin", itemView.getLeft() + 40f, itemView.getTop() + (itemView.getHeight() / 2f) + 12f, textPaint);
-                } else if (dX < 0) { // Swipe Left -> Archive
+                } else if (dX < 0) {
                     paint.setColor(Color.parseColor("#D97706"));
                     c.drawRect((float) itemView.getRight() + dX, (float) itemView.getTop(), (float) itemView.getRight(), (float) itemView.getBottom(), paint);
                     c.drawText("📥 Archive", itemView.getRight() - 230f, itemView.getTop() + (itemView.getHeight() / 2f) + 12f, textPaint);
@@ -416,7 +484,6 @@ public class MainActivity extends AppCompatActivity {
         tvTotalCredit.setText(String.format(Locale.US, "Rs. %,.2f", totalCredit));
         tvTotalDebit.setText(String.format(Locale.US, "Rs. %,.2f", totalDebit));
 
-        // Sort Pinned chats to the top while preserving chronological order
         List<Conversation> pinnedList = new ArrayList<>();
         List<Conversation> regularList = new ArrayList<>();
         for (Conversation c : map.values()) {
