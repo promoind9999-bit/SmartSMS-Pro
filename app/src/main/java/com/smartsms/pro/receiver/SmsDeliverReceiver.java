@@ -1,5 +1,6 @@
 package com.smartsms.pro.receiver;
 
+import android.Manifest;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -8,12 +9,16 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Telephony;
 import android.telephony.SmsManager;
 import android.telephony.SmsMessage;
+import android.telephony.SubscriptionInfo;
+import android.telephony.SubscriptionManager;
 import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 import com.smartsms.pro.R;
 import com.smartsms.pro.model.Conversation;
 import com.smartsms.pro.parser.SmartSmsEngine;
@@ -21,11 +26,16 @@ import com.smartsms.pro.ui.ChatActivity;
 import com.smartsms.pro.ui.MainActivity;
 import org.json.JSONObject;
 import java.io.BufferedReader;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 
 public class SmsDeliverReceiver extends BroadcastReceiver {
 
@@ -39,6 +49,12 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
 
         SmsMessage[] messages = Telephony.Sms.Intents.getMessagesFromIntent(intent);
         if (messages == null || messages.length == 0) return;
+
+        // SMS එක ආපු SIM එකේ subscriptionId එක ලබාගැනීම
+        int subId = intent.getIntExtra("subscription", -1);
+        if (subId == -1) {
+            subId = intent.getIntExtra("android.telephony.extra.SUBSCRIPTION_INDEX", -1);
+        }
 
         String sender = messages[0].getDisplayOriginatingAddress();
         StringBuilder fullBody = new StringBuilder();
@@ -59,7 +75,7 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
         try {
             context.getContentResolver().insert(Uri.parse("content://sms/inbox"), values);
         } catch (Exception e) {
-            e.printStackTrace();
+            saveLog(context, "Inbox insert error: " + e.getMessage());
         }
 
         // 2. Analyze & Show Notification
@@ -69,17 +85,28 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
         SmartSmsEngine.analyzeConversation(temp);
         showNotification(context, sender, body, temp.extractedOtp);
 
-        // 3. Check if this is an Expiry Date Inquiry (e.g. "mahesh34 exp" / "mahesh34 expired date")
+        // 3. Check Expiry Date Inquiry
         if (isNormalPhoneNumber(sender) && isExpiryQuery(body)) {
+            saveLog(context, "Query detected from " + sender + ": " + body + " (subId=" + subId + ")");
+            final int finalSubId = subId;
             final PendingResult pendingResult = goAsync();
             new Thread(() -> {
                 try {
-                    handleExpiryAutoReply(context, sender, body);
+                    handleExpiryAutoReply(context, sender, body, finalSubId);
                 } finally {
                     pendingResult.finish();
                 }
             }).start();
         }
+    }
+
+    private void saveLog(Context context, String msg) {
+        String time = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
+        SharedPreferences prefs = context.getSharedPreferences("smartsms_prefs", Context.MODE_PRIVATE);
+        String old = prefs.getString("last_autoreply_log", "");
+        String updated = "[" + time + "] " + msg + "\n" + old;
+        if (updated.length() > 1500) updated = updated.substring(0, 1500);
+        prefs.edit().putString("last_autoreply_log", updated).apply();
     }
 
     private boolean isNormalPhoneNumber(String sender) {
@@ -91,12 +118,11 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
     private boolean isExpiryQuery(String body) {
         if (body == null) return false;
         String lower = body.trim().toLowerCase();
-        // කෙටි query එකක් විය යුතු අතර exp / expiry / expire / expired / date වචනයක් තිබිය යුතුය
         if (lower.length() > 60) return false;
         return lower.matches(".*\\b(exp|expiry|expire|expired|date|status)\\b.*");
     }
 
-    private void handleExpiryAutoReply(Context context, String sender, String body) {
+    private void handleExpiryAutoReply(Context context, String sender, String body, int subId) {
         try {
             SharedPreferences prefs = context.getSharedPreferences("smartsms_prefs", Context.MODE_PRIVATE);
             String apiUrl = prefs.getString("backup_url", MainActivity.DEFAULT_BACKUP_URL);
@@ -120,47 +146,88 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
                 os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
             }
 
-            if (conn.getResponseCode() == 200) {
-                BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
-                StringBuilder sb = new StringBuilder();
-                String line;
-                while ((line = br.readLine()) != null) {
-                    sb.append(line);
-                }
-                br.close();
+            int code = conn.getResponseCode();
+            InputStream is = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+            BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) {
+                sb.append(line);
+            }
+            br.close();
 
-                JSONObject res = new JSONObject(sb.toString());
+            String respStr = sb.toString();
+            saveLog(context, "Server HTTP " + code + ": " + respStr);
+
+            if (code == 200) {
+                JSONObject res = new JSONObject(respStr);
                 if (res.optBoolean("auto_reply", false)) {
                     String replyText = res.optString("reply_text", "");
                     if (!replyText.isEmpty()) {
-                        sendAndSaveReplySms(context, sender, replyText);
+                        sendAndSaveReplySms(context, sender, replyText, subId);
                     }
+                } else {
+                    String reason = res.optString("reason", "No match");
+                    showNotification(context, "Auto-Reply Skipped", sender + ": " + reason, null);
                 }
+            } else {
+                showNotification(context, "Auto-Reply Server Error", "HTTP " + code, null);
             }
         } catch (Exception e) {
-            e.printStackTrace();
+            saveLog(context, "Network Exception: " + e.getMessage());
+            showNotification(context, "Auto-Reply Network Error", String.valueOf(e.getMessage()), null);
         }
     }
 
-    private void sendAndSaveReplySms(Context context, String recipient, String replyText) {
+    private void sendAndSaveReplySms(Context context, String recipient, String replyText, int subId) {
         try {
-            SmsManager smsManager = context.getSystemService(SmsManager.class);
-            if (smsManager != null) {
-                smsManager.sendMultipartTextMessage(
-                        recipient, null, smsManager.divideMessage(replyText), null, null
-                );
+            SmsManager smsManager = null;
 
-                // Sent folder එකටත් Save කරන්න (Chat screen එකේ පෙනීමට)
-                ContentValues sentValues = new ContentValues();
-                sentValues.put(Telephony.Sms.ADDRESS, recipient);
-                sentValues.put(Telephony.Sms.BODY, replyText);
-                sentValues.put(Telephony.Sms.DATE, System.currentTimeMillis());
-                sentValues.put(Telephony.Sms.READ, 1);
-                sentValues.put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_SENT);
-                context.getContentResolver().insert(Uri.parse("content://sms/sent"), sentValues);
+            // 1. SMS එක ආපු SIM එකෙන්ම යැවීමට උත්සාහ කිරීම
+            if (subId > 0) {
+                smsManager = SmsManager.getSmsManagerForSubscriptionId(subId);
             }
+
+            // 2. subId නැත්නම් Active SIM list එකේ පළමු SIM එක ගැනීම
+            if (smsManager == null && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
+                SubscriptionManager sm = context.getSystemService(SubscriptionManager.class);
+                if (sm != null) {
+                    List<SubscriptionInfo> subs = sm.getActiveSubscriptionInfoList();
+                    if (subs != null && !subs.isEmpty()) {
+                        smsManager = SmsManager.getSmsManagerForSubscriptionId(subs.get(0).getSubscriptionId());
+                    }
+                }
+            }
+
+            // 3. Fallback default SmsManager
+            if (smsManager == null) {
+                smsManager = context.getSystemService(SmsManager.class);
+            }
+
+            if (smsManager == null) {
+                saveLog(context, "SmsManager is NULL!");
+                return;
+            }
+
+            smsManager.sendMultipartTextMessage(
+                    recipient, null, smsManager.divideMessage(replyText), null, null
+            );
+
+            // Sent folder එකට Save කිරීම
+            ContentValues sentValues = new ContentValues();
+            sentValues.put(Telephony.Sms.ADDRESS, recipient);
+            sentValues.put(Telephony.Sms.BODY, replyText);
+            sentValues.put(Telephony.Sms.DATE, System.currentTimeMillis());
+            sentValues.put(Telephony.Sms.READ, 1);
+            sentValues.put(Telephony.Sms.TYPE, Telephony.Sms.MESSAGE_TYPE_SENT);
+            context.getContentResolver().insert(Uri.parse("content://sms/sent"), sentValues);
+
+            saveLog(context, "✅ Auto-Reply SENT to " + recipient);
+            showNotification(context, "✅ Auto-Reply Sent to " + recipient, replyText, null);
+
         } catch (Exception e) {
-            e.printStackTrace();
+            saveLog(context, "❌ SMS Send Exception: " + e.getMessage());
+            showNotification(context, "❌ Auto-Reply Send Failed", String.valueOf(e.getMessage()), null);
         }
     }
 
