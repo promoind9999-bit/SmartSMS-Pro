@@ -3,8 +3,12 @@ package com.smartsms.pro.ui;
 import android.Manifest;
 import android.app.role.RoleManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -17,10 +21,13 @@ import android.view.Menu;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.TextView;
+import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
+import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
@@ -29,16 +36,19 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
+import com.google.android.material.snackbar.Snackbar;
 import com.smartsms.pro.R;
 import com.smartsms.pro.adapter.CallLogAdapter;
 import com.smartsms.pro.adapter.ConversationAdapter;
 import com.smartsms.pro.model.Conversation;
 import com.smartsms.pro.parser.SmartSmsEngine;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -56,6 +66,7 @@ public class MainActivity extends AppCompatActivity {
     private View scrollFilterPills;
     private FloatingActionButton fabAction;
     private TextView tvTotalCredit, tvTotalDebit;
+    private SharedPreferences prefs;
 
     private int currentTab = 0; // 0 = Chats, 1 = Calls, 2 = Banking
     private String selectedPill = "All";
@@ -72,6 +83,8 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
+        prefs = getSharedPreferences("smartsms_prefs", MODE_PRIVATE);
+
         rvMainList = findViewById(R.id.rvMainList);
         swipeRefresh = findViewById(R.id.swipeRefresh);
         btnSetDefault = findViewById(R.id.btnSetDefault);
@@ -84,20 +97,34 @@ public class MainActivity extends AppCompatActivity {
         ChipGroup chipGroupFilters = findViewById(R.id.chipGroupFilters);
         BottomNavigationView bottomNav = findViewById(R.id.bottomNav);
 
-        // Setup Bottom Navigation Tabs
         bottomNav.getMenu().add(Menu.NONE, 0, 0, "Chats").setIcon(android.R.drawable.ic_dialog_email);
         bottomNav.getMenu().add(Menu.NONE, 1, 1, "Calls").setIcon(android.R.drawable.ic_menu_call);
         bottomNav.getMenu().add(Menu.NONE, 2, 2, "Banking").setIcon(android.R.drawable.ic_menu_agenda);
 
         rvMainList.setLayoutManager(new LinearLayoutManager(this));
-        smsAdapter = new ConversationAdapter(this, filteredConversations, conv -> {
-            Intent intent = new Intent(this, ChatActivity.class);
-            intent.putExtra("address", conv.address);
-            intent.putExtra("name", conv.displayName);
-            startActivity(intent);
+        smsAdapter = new ConversationAdapter(this, filteredConversations, new ConversationAdapter.OnConversationAction() {
+            @Override
+            public void onClick(Conversation conv) {
+                Intent intent = new Intent(MainActivity.this, ChatActivity.class);
+                intent.putExtra("address", conv.address);
+                intent.putExtra("name", conv.displayName);
+                startActivity(intent);
+            }
+
+            @Override
+            public void onTogglePin(Conversation conv) {
+                togglePinAddress(conv.address);
+            }
+
+            @Override
+            public void onArchive(Conversation conv) {
+                archiveAddress(conv.address);
+            }
         });
         callAdapter = new CallLogAdapter(this, filteredCalls);
         rvMainList.setAdapter(smsAdapter);
+
+        setupSwipeGestures();
 
         bottomNav.setOnItemSelectedListener(item -> {
             currentTab = item.getItemId();
@@ -140,6 +167,87 @@ public class MainActivity extends AppCompatActivity {
         });
 
         checkPermissionsAndLoad();
+    }
+
+    // Swipe Left = Archive | Swipe Right = Pin/Unpin
+    private void setupSwipeGestures() {
+        ItemTouchHelper.SimpleCallback swipeCallback = new ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT) {
+            @Override
+            public int getSwipeDirs(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder) {
+                return currentTab == 1 ? 0 : super.getSwipeDirs(recyclerView, viewHolder);
+            }
+
+            @Override
+            public boolean onMove(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh, @NonNull RecyclerView.ViewHolder target) {
+                return false;
+            }
+
+            @Override
+            public void onSwiped(@NonNull RecyclerView.ViewHolder viewHolder, int direction) {
+                int pos = viewHolder.getAdapterPosition();
+                if (pos < 0 || pos >= filteredConversations.size()) return;
+                Conversation target = filteredConversations.get(pos);
+
+                if (direction == ItemTouchHelper.LEFT) {
+                    archiveAddress(target.address);
+                } else if (direction == ItemTouchHelper.RIGHT) {
+                    togglePinAddress(target.address);
+                }
+            }
+
+            @Override
+            public void onChildDraw(@NonNull Canvas c, @NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder vh,
+                                    float dX, float dY, int actionState, boolean isCurrentlyActive) {
+                View itemView = vh.itemView;
+                Paint paint = new Paint();
+                Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                textPaint.setColor(Color.WHITE);
+                textPaint.setTextSize(38f);
+                textPaint.setFakeBoldText(true);
+
+                if (dX > 0) { // Swipe Right -> Pin
+                    paint.setColor(Color.parseColor("#008069"));
+                    c.drawRect((float) itemView.getLeft(), (float) itemView.getTop(), dX, (float) itemView.getBottom(), paint);
+                    c.drawText("📌 Pin / Unpin", itemView.getLeft() + 40f, itemView.getTop() + (itemView.getHeight() / 2f) + 12f, textPaint);
+                } else if (dX < 0) { // Swipe Left -> Archive
+                    paint.setColor(Color.parseColor("#D97706"));
+                    c.drawRect((float) itemView.getRight() + dX, (float) itemView.getTop(), (float) itemView.getRight(), (float) itemView.getBottom(), paint);
+                    c.drawText("📥 Archive", itemView.getRight() - 230f, itemView.getTop() + (itemView.getHeight() / 2f) + 12f, textPaint);
+                }
+                super.onChildDraw(c, rv, vh, dX, dY, actionState, isCurrentlyActive);
+            }
+        };
+        new ItemTouchHelper(swipeCallback).attachToRecyclerView(rvMainList);
+    }
+
+    private void togglePinAddress(String address) {
+        Set<String> pinned = new HashSet<>(prefs.getStringSet("pinned_chats", new HashSet<>()));
+        boolean nowPinned;
+        if (pinned.contains(address)) {
+            pinned.remove(address);
+            nowPinned = false;
+        } else {
+            pinned.add(address);
+            nowPinned = true;
+        }
+        prefs.edit().putStringSet("pinned_chats", pinned).apply();
+        Toast.makeText(this, nowPinned ? "Pinned to top" : "Unpinned", Toast.LENGTH_SHORT).show();
+        loadSmsThreads();
+    }
+
+    private void archiveAddress(String address) {
+        Set<String> archived = new HashSet<>(prefs.getStringSet("archived_chats", new HashSet<>()));
+        archived.add(address);
+        prefs.edit().putStringSet("archived_chats", archived).apply();
+        loadSmsThreads();
+
+        Snackbar.make(rvMainList, "Chat archived", Snackbar.LENGTH_LONG)
+                .setAction("UNDO", v -> {
+                    Set<String> restore = new HashSet<>(prefs.getStringSet("archived_chats", new HashSet<>()));
+                    restore.remove(address);
+                    prefs.edit().putStringSet("archived_chats", restore).apply();
+                    loadSmsThreads();
+                }).show();
     }
 
     private void updateTabUI() {
@@ -259,6 +367,9 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
+        Set<String> pinnedSet = prefs.getStringSet("pinned_chats", new HashSet<>());
+        Set<String> archivedSet = prefs.getStringSet("archived_chats", new HashSet<>());
+
         Map<String, Conversation> map = new LinkedHashMap<>();
         double totalCredit = 0.0;
         double totalDebit = 0.0;
@@ -272,6 +383,8 @@ public class MainActivity extends AppCompatActivity {
                 while (cursor.moveToNext()) {
                     String address = cursor.getString(2);
                     if (address == null || address.trim().isEmpty()) continue;
+                    if (archivedSet.contains(address)) continue;
+
                     boolean unreadRow = cursor.getInt(5) == 0;
 
                     if (!map.containsKey(address)) {
@@ -282,7 +395,8 @@ public class MainActivity extends AppCompatActivity {
                         c.date = cursor.getLong(4);
                         c.isUnread = unreadRow;
                         c.unreadCount = unreadRow ? 1 : 0;
-                        c.displayName = resolveContactName(address);
+                        c.isPinned = pinnedSet.contains(address);
+                        resolveContactInfo(c);
 
                         SmartSmsEngine.analyzeConversation(c);
                         if ("BANKING".equals(c.category) && c.bankAmount > 0) {
@@ -302,24 +416,36 @@ public class MainActivity extends AppCompatActivity {
         tvTotalCredit.setText(String.format(Locale.US, "Rs. %,.2f", totalCredit));
         tvTotalDebit.setText(String.format(Locale.US, "Rs. %,.2f", totalDebit));
 
+        // Sort Pinned chats to the top while preserving chronological order
+        List<Conversation> pinnedList = new ArrayList<>();
+        List<Conversation> regularList = new ArrayList<>();
+        for (Conversation c : map.values()) {
+            if (c.isPinned) pinnedList.add(c);
+            else regularList.add(c);
+        }
+
         allConversations.clear();
-        allConversations.addAll(map.values());
+        allConversations.addAll(pinnedList);
+        allConversations.addAll(regularList);
         applyFilters();
     }
 
-    private String resolveContactName(String phone) {
+    private void resolveContactInfo(Conversation conv) {
+        conv.displayName = conv.address;
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            return phone;
+            return;
         }
         try {
-            Uri uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(phone));
-            try (Cursor c = getContentResolver().query(uri, new String[]{ContactsContract.PhoneLookup.DISPLAY_NAME}, null, null, null)) {
+            Uri uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(conv.address));
+            try (Cursor c = getContentResolver().query(uri,
+                    new String[]{ContactsContract.PhoneLookup.DISPLAY_NAME, ContactsContract.PhoneLookup.PHOTO_THUMBNAIL_URI},
+                    null, null, null)) {
                 if (c != null && c.moveToFirst()) {
-                    return c.getString(0);
+                    conv.displayName = c.getString(0);
+                    conv.photoUri = c.getString(1);
                 }
             }
         } catch (Exception ignored) {}
-        return phone;
     }
 
     private void applyFilters() {
