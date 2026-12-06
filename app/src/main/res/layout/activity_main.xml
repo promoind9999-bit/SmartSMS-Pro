@@ -12,11 +12,12 @@
         android:background="?attr/colorSurface"
         app:elevation="0dp">
 
-        <!-- WhatsApp Style Top Header -->
+        <!-- WhatsApp Style Top Header with Settings Icon -->
         <RelativeLayout
             android:layout_width="match_parent"
             android:layout_height="56dp"
-            android:paddingHorizontal="16dp">
+            android:paddingStart="16dp"
+            android:paddingEnd="8dp">
 
             <TextView
                 android:id="@+id/tvAppHeader"
@@ -28,20 +29,37 @@
                 android:textSize="22sp"
                 android:textStyle="bold" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnSetDefault"
-                style="@style/Widget.Material3.Button.TonalButton"
+            <LinearLayout
                 android:layout_width="wrap_content"
-                android:layout_height="34dp"
+                android:layout_height="wrap_content"
                 android:layout_alignParentEnd="true"
                 android:layout_centerVertical="true"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minHeight="0dp"
-                android:paddingHorizontal="12dp"
-                android:text="Set Default"
-                android:textSize="11sp"
-                android:visibility="gone" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSetDefault"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="4dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="0dp"
+                    android:paddingHorizontal="12dp"
+                    android:text="Set Default"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
+
+                <ImageButton
+                    android:id="@+id/btnAppSettings"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Settings"
+                    android:src="@android:drawable/ic_menu_preferences"
+                    app:tint="?attr/colorOnSurface" />
+            </LinearLayout>
         </RelativeLayout>
 
         <!-- Search Pill -->
@@ -157,7 +175,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- WhatsApp Style Filter Pills (All / Personal / OTP / Promo) -->
+        <!-- Filter Pills -->
         <HorizontalScrollView
             android:id="@+id/scrollFilterPills"
             android:layout_width="match_parent"
@@ -221,7 +239,6 @@
             android:paddingBottom="84dp" />
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
-    <!-- WhatsApp Floating Action Button -->
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/fabAction"
         android:layout_width="wrap_content"
@@ -233,7 +250,6 @@
         android:src="@android:drawable/ic_dialog_email"
         app:tint="@android:color/white" />
 
-    <!-- Bottom Navigation Bar (Chats | Calls | Banking) -->
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
