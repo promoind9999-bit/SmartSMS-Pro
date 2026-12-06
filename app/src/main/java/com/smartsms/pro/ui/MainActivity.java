@@ -22,6 +22,7 @@ import android.view.Menu;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
@@ -177,14 +178,16 @@ public class MainActivity extends AppCompatActivity {
         checkPermissionsAndLoad();
     }
 
-    // Web Server Endpoint & Secret Key Settings Dialog
+    // Web Server Endpoint, Secret Key & Auto-Reply Debug Log Dialog
     private void showWebSettingsDialog() {
         String currentUrl = prefs.getString("backup_url", DEFAULT_BACKUP_URL);
         String currentKey = prefs.getString("backup_api_key", DEFAULT_API_KEY);
 
+        ScrollView scrollView = new ScrollView(this);
         LinearLayout container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(48, 24, 48, 12);
+        container.setPadding(48, 24, 48, 16);
+        scrollView.addView(container);
 
         TextView lblUrl = new TextView(this);
         lblUrl.setText("Web Backup / Payment API URL:");
@@ -208,9 +211,21 @@ public class MainActivity extends AppCompatActivity {
         etKey.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
         container.addView(etKey);
 
+        TextView lblLog = new TextView(this);
+        lblLog.setText("\nLast Auto-Reply Activity Log:");
+        lblLog.setTextSize(12f);
+        container.addView(lblLog);
+
+        TextView tvLog = new TextView(this);
+        String logText = prefs.getString("last_autoreply_log", "No auto-reply requests yet.");
+        tvLog.setText(logText);
+        tvLog.setTextSize(11f);
+        tvLog.setPadding(0, 8, 0, 0);
+        container.addView(tvLog);
+
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Web Server Settings")
-                .setView(container)
+                .setView(scrollView)
                 .setPositiveButton("Save Settings", (dialog, which) -> {
                     String newUrl = etUrl.getText().toString().trim();
                     String newKey = etKey.getText().toString().trim();
