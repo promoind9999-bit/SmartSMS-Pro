@@ -175,12 +175,14 @@ public class ChatActivity extends AppCompatActivity {
         setupSmartReplies();
     }
 
+    // BOC ("Balance available"), Sampath, ComBank, HNB සියලුම Balance formats ඉවත් කිරීම
     private String redactAvailableBalance(String rawSms) {
         if (rawSms == null) return "";
         String cleaned = rawSms.replaceAll(
-                "(?i)(?:Avl\\.?\\s*Bal|Available\\s*Balance|New\\s*Bal|Curr\\.?\\s*Bal|Bal(?:ance)?)\\s*[:\\-]?\\s*(?:LKR|Rs\\.?)?\\s*[0-9,]+(?:\\.[0-9]{1,2})?.*",
+                "(?is)(?:Avl\\.?|Available|New|Curr\\.?|Current|Closing|Ledger)?\\s*Bal(?:ance)?\\s*(?:available|avl\\.?|is)?\\s*[:\\-]?\\s*(?:LKR|Rs\\.?)?\\s*[0-9,]+(?:\\.[0-9]{1,2})?.*$",
                 ""
         ).trim();
+        cleaned = cleaned.replaceAll("[\\s.\\-]+$", "");
         return cleaned.replaceAll("\\s{2,}", " ");
     }
 
