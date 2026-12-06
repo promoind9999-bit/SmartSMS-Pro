@@ -6,6 +6,7 @@ import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -48,10 +49,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class ChatActivity extends AppCompatActivity {
-
-    // ඔබේ cPanel Server එකේ sms_backup.php URL එක සහ Secret Key එක
-    private static final String BACKUP_API_URL = "https://yourdomain.com/sms_backup.php";
-    private static final String BACKUP_API_KEY = "SMARTSMS_BACKUP_SECRET_2026";
 
     private String targetAddress;
     private String displayName;
@@ -178,10 +175,8 @@ public class ChatActivity extends AppCompatActivity {
         setupSmartReplies();
     }
 
-    // Available Balance කොටස සම්පූර්ණයෙන්ම ඉවත් කිරීම (Account Balance Privacy)
     private String redactAvailableBalance(String rawSms) {
         if (rawSms == null) return "";
-        // උදා: "Avl Bal LKR 145,230.50", "Balance: Rs. 50,000.00", "New Bal: Rs.12,450.00" ඉවත් කරයි
         String cleaned = rawSms.replaceAll(
                 "(?i)(?:Avl\\.?\\s*Bal|Available\\s*Balance|New\\s*Bal|Curr\\.?\\s*Bal|Bal(?:ance)?)\\s*[:\\-]?\\s*(?:LKR|Rs\\.?)?\\s*[0-9,]+(?:\\.[0-9]{1,2})?.*",
                 ""
@@ -189,7 +184,6 @@ public class ChatActivity extends AppCompatActivity {
         return cleaned.replaceAll("\\s{2,}", " ");
     }
 
-    // Credited / Deposit / Transfer Amount එක පමණක් Extract කිරීම
     private double extractTransactionAmount(String cleanedSms) {
         if (cleanedSms == null) return 0.0;
         Pattern p = Pattern.compile("(?:LKR|Rs\\.?)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)", Pattern.CASE_INSENSITIVE);
@@ -231,6 +225,10 @@ public class ChatActivity extends AppCompatActivity {
         Set<Long> ids = chatAdapter.getSelectedIds();
         if (ids.isEmpty()) return;
 
+        SharedPreferences prefs = getSharedPreferences("smartsms_prefs", MODE_PRIVATE);
+        String targetUrl = prefs.getString("backup_url", MainActivity.DEFAULT_BACKUP_URL);
+        String apiKey    = prefs.getString("backup_api_key", MainActivity.DEFAULT_API_KEY);
+
         JSONArray msgArray = new JSONArray();
         try {
             for (SmsItem item : smsList) {
@@ -244,7 +242,7 @@ public class ChatActivity extends AppCompatActivity {
                     obj.put("contact_name", displayName != null ? displayName : targetAddress);
                     obj.put("direction", item.type == 2 ? "SENT" : "RECEIVED");
                     obj.put("amount", amount);
-                    obj.put("body", safeBody); // Balance removed!
+                    obj.put("body", safeBody);
                     obj.put("timestamp", item.date);
                     msgArray.put(obj);
                 }
@@ -260,11 +258,11 @@ public class ChatActivity extends AppCompatActivity {
         new Thread(() -> {
             try {
                 JSONObject payload = new JSONObject();
-                payload.put("api_key", BACKUP_API_KEY);
+                payload.put("api_key", apiKey);
                 payload.put("username", username);
                 payload.put("messages", msgArray);
 
-                URL url = new URL(BACKUP_API_URL);
+                URL url = new URL(targetUrl);
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("POST");
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
