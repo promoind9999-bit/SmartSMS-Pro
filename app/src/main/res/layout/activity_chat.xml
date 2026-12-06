@@ -3,27 +3,37 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_surface"
+    android:background="?attr/colorSurface"
+    android:fitsSystemWindows="true"
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbarChat"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="@color/card_white"
+        android:background="?attr/colorSurface"
         app:navigationIcon="@android:drawable/ic_menu_revert"
-        app:title="Conversation" />
+        app:navigationIconTint="?attr/colorOnSurface"
+        app:title="Conversation"
+        app:titleTextColor="?attr/colorOnSurface" />
 
-    <!-- Recipient Input (Shown only when composing a new message) -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="?attr/colorOutlineVariant" />
+
+    <!-- Recipient Input -->
     <EditText
         android:id="@+id/etRecipient"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:background="@color/card_white"
-        android:hint="Enter phone number (e.g. 0771234567)"
+        android:layout_height="52dp"
+        android:background="?attr/colorSurfaceContainerLow"
+        android:hint="To: Type phone number (e.g. 0771234567)"
         android:inputType="phone"
         android:paddingHorizontal="16dp"
-        android:textSize="14sp"
+        android:textColor="?attr/colorOnSurface"
+        android:textColorHint="?attr/colorOnSurfaceVariant"
+        android:textSize="15sp"
         android:visibility="gone" />
 
     <androidx.recyclerview.widget.RecyclerView
@@ -32,46 +42,64 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:clipToPadding="false"
-        android:padding="12dp" />
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="8dp" />
 
-    <!-- Bottom Message Composer with Dual-SIM Switcher -->
+    <!-- Floating Pill Message Composer -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/card_white"
+        android:background="?attr/colorSurface"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="8dp">
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="8dp">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSimSwitch"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
-            android:layout_height="42dp"
+            android:layout_height="44dp"
             android:minWidth="64dp"
-            android:paddingHorizontal="8dp"
+            android:paddingHorizontal="10dp"
             android:text="SIM 1"
             android:textSize="11sp" />
 
-        <EditText
-            android:id="@+id/etMessageInput"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="8dp"
             android:layout_weight="1"
-            android:background="@color/bg_surface"
-            android:hint="Type SMS message..."
-            android:maxLines="4"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="10dp"
-            android:textSize="14sp" />
+            android:background="@drawable/bg_pill_search"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="4dp">
+
+            <EditText
+                android:id="@+id/etMessageInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@android:color/transparent"
+                android:hint="Text message"
+                android:maxLines="4"
+                android:minHeight="40dp"
+                android:textColor="?attr/colorOnSurface"
+                android:textColorHint="?attr/colorOnSurfaceVariant"
+                android:textSize="15sp" />
+        </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSendSms"
-            android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:backgroundTint="@color/primary_blue"
-            android:text="Send"
-            android:textColor="@android:color/white" />
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:insetLeft="0dp"
+            android:insetTop="0dp"
+            android:insetRight="0dp"
+            android:insetBottom="0dp"
+            android:padding="0dp"
+            app:cornerRadius="24dp"
+            app:icon="@android:drawable/ic_menu_send"
+            app:iconGravity="textStart"
+            app:iconPadding="0dp" />
     </LinearLayout>
 </LinearLayout>
