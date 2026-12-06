@@ -1,6 +1,7 @@
 package com.smartsms.pro.adapter;
 
 import android.content.Context;
+import android.content.res.TypedArray;
 import android.graphics.Color;
 import android.text.format.DateFormat;
 import android.view.Gravity;
@@ -38,13 +39,30 @@ public class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.ViewHolder> {
         boolean isSent = (item.type == 2);
 
         h.container.setGravity(isSent ? Gravity.END : Gravity.START);
-        h.bubbleBox.setBackgroundColor(isSent ? Color.parseColor("#0057B8") : Color.WHITE);
-        h.tvBody.setTextColor(isSent ? Color.WHITE : Color.parseColor("#111827"));
-        h.tvMeta.setTextColor(isSent ? Color.parseColor("#DCE9FF") : Color.parseColor("#6B7280"));
+        h.bubbleBox.setBackgroundResource(isSent ? R.drawable.bg_bubble_sent : R.drawable.bg_bubble_received);
+
+        if (isSent) {
+            h.tvBody.setTextColor(Color.WHITE);
+            h.tvBody.setLinkTextColor(Color.parseColor("#D3E3FD"));
+            h.tvMeta.setTextColor(Color.parseColor("#D3E3FD"));
+        } else {
+            int onSurface = resolveThemeColor(com.google.android.material.R.attr.colorOnSurface);
+            int onSurfaceVariant = resolveThemeColor(com.google.android.material.R.attr.colorOnSurfaceVariant);
+            h.tvBody.setTextColor(onSurface);
+            h.tvBody.setLinkTextColor(Color.parseColor("#0B57D0"));
+            h.tvMeta.setTextColor(onSurfaceVariant);
+        }
 
         h.tvBody.setText(item.body);
         String timeStr = DateFormat.format("MMM dd, hh:mm a", item.date).toString();
         h.tvMeta.setText(timeStr);
+    }
+
+    private int resolveThemeColor(int attr) {
+        TypedArray a = context.obtainStyledAttributes(new int[]{attr});
+        int color = a.getColor(0, Color.BLACK);
+        a.recycle();
+        return color;
     }
 
     @Override
