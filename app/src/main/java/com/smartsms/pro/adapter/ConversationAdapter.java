@@ -4,11 +4,15 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.format.DateUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
+import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.annotation.NonNull;
@@ -16,16 +20,18 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.button.MaterialButton;
 import com.smartsms.pro.R;
 import com.smartsms.pro.model.Conversation;
+import com.smartsms.pro.parser.BrandHelper;
 import java.util.List;
 import java.util.Locale;
 
 public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapter.ViewHolder> {
 
-    public interface OnConversationClick {
+    public interface OnConversationAction {
         void onClick(Conversation conversation);
+        void onTogglePin(Conversation conversation);
+        void onArchive(Conversation conversation);
     }
 
-    // Google Messages Material Pastel Avatar Palette
     private static final int[] AVATAR_BG_COLORS = {
             Color.parseColor("#D3E3FD"), Color.parseColor("#C4EED0"),
             Color.parseColor("#F9DEDC"), Color.parseColor("#FEEFC3"),
@@ -39,9 +45,9 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
 
     private final Context context;
     private final List<Conversation> list;
-    private final OnConversationClick listener;
+    private final OnConversationAction listener;
 
-    public ConversationAdapter(Context context, List<Conversation> list, OnConversationClick listener) {
+    public ConversationAdapter(Context context, List<Conversation> list, OnConversationAction listener) {
         this.context = context;
         this.list = list;
         this.listener = listener;
@@ -60,20 +66,50 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
         String name = (c.displayName != null && !c.displayName.isEmpty()) ? c.displayName : c.address;
 
         h.tvSender.setText(name);
-        h.tvAvatar.setText(name.length() > 0 ? name.substring(0, 1).toUpperCase() : "#");
+        h.ivPin.setVisibility(c.isPinned ? View.VISIBLE : View.GONE);
 
-        // Dynamic Google-style Circular Avatar Color
-        int colorIndex = Math.abs(name.hashCode()) % AVATAR_BG_COLORS.length;
-        GradientDrawable circle = new GradientDrawable();
-        circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(AVATAR_BG_COLORS[colorIndex]);
-        h.tvAvatar.setBackground(circle);
-        h.tvAvatar.setTextColor(AVATAR_TEXT_COLORS[colorIndex]);
+        // 1. Check Real Contact Photo -> 2. Check SL Bank/Telco Brand Logo -> 3. Fallback Letter
+        Drawable contactPhoto = BrandHelper.loadCircularContactPhoto(context, c.photoUri);
+        BrandHelper.BrandStyle brand = BrandHelper.detectBrand(c.address);
+
+        if (contactPhoto != null) {
+            h.ivAvatar.setVisibility(View.VISIBLE);
+            h.tvAvatar.setVisibility(View.GONE);
+            h.ivAvatar.setImageDrawable(contactPhoto);
+        } else if (brand != null) {
+            h.ivAvatar.setVisibility(View.VISIBLE);
+            h.tvAvatar.setVisibility(View.GONE);
+            h.ivAvatar.setImageDrawable(BrandHelper.createBrandLogoDrawable(context, brand));
+        } else {
+            h.ivAvatar.setVisibility(View.GONE);
+            h.tvAvatar.setVisibility(View.VISIBLE);
+            h.tvAvatar.setText(name.length() > 0 ? name.substring(0, 1).toUpperCase() : "#");
+            int colorIndex = Math.abs(name.hashCode()) % AVATAR_BG_COLORS.length;
+            GradientDrawable circle = new GradientDrawable();
+            circle.setShape(GradientDrawable.OVAL);
+            circle.setColor(AVATAR_BG_COLORS[colorIndex]);
+            h.tvAvatar.setBackground(circle);
+            h.tvAvatar.setTextColor(AVATAR_TEXT_COLORS[colorIndex]);
+        }
+
+        h.tvSender.setTypeface(null, c.unreadCount > 0 ? Typeface.BOLD : Typeface.NORMAL);
+        h.tvSnippet.setTypeface(null, c.unreadCount > 0 ? Typeface.BOLD : Typeface.NORMAL);
+
+        if (c.unreadCount > 0) {
+            h.tvUnreadBadge.setVisibility(View.VISIBLE);
+            h.tvUnreadBadge.setText(String.valueOf(c.unreadCount));
+            GradientDrawable pill = new GradientDrawable();
+            pill.setCornerRadius(30f);
+            pill.setColor(Color.parseColor("#00A884"));
+            h.tvUnreadBadge.setBackground(pill);
+            h.tvUnreadBadge.setTextColor(Color.WHITE);
+        } else {
+            h.tvUnreadBadge.setVisibility(View.GONE);
+        }
 
         h.tvSnippet.setText(c.snippet);
         h.tvTime.setText(DateUtils.getRelativeTimeSpanString(c.date, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS));
 
-        // Category Pill Badge
         GradientDrawable badgeBg = new GradientDrawable();
         badgeBg.setCornerRadius(12f);
         h.tvCategoryBadge.setText(c.category);
@@ -98,7 +134,6 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
         }
         h.tvCategoryBadge.setBackground(badgeBg);
 
-        // Bank Amount
         if ("BANKING".equals(c.category) && c.bankAmount > 0) {
             h.tvAmountBadge.setVisibility(View.VISIBLE);
             String prefix = c.isCredit ? "+ Rs. " : "- Rs. ";
@@ -108,7 +143,6 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
             h.tvAmountBadge.setVisibility(View.GONE);
         }
 
-        // 1-Tap OTP Copy
         if ("OTP".equals(c.category) && c.extractedOtp != null) {
             h.btnCopyOtp.setVisibility(View.VISIBLE);
             h.btnCopyOtp.setText("Copy " + c.extractedOtp);
@@ -124,6 +158,22 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
         }
 
         h.itemView.setOnClickListener(v -> listener.onClick(c));
+
+        h.itemView.setOnLongClickListener(v -> {
+            PopupMenu popup = new PopupMenu(context, v);
+            popup.getMenu().add(c.isPinned ? "Unpin chat" : "Pin to top");
+            popup.getMenu().add("Archive chat");
+            popup.setOnMenuItemClickListener(item -> {
+                if (item.getTitle().toString().contains("Pin") || item.getTitle().toString().contains("Unpin")) {
+                    listener.onTogglePin(c);
+                } else {
+                    listener.onArchive(c);
+                }
+                return true;
+            });
+            popup.show();
+            return true;
+        });
     }
 
     @Override
@@ -132,15 +182,19 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
     }
 
     static class ViewHolder extends RecyclerView.ViewHolder {
-        TextView tvAvatar, tvSender, tvTime, tvSnippet, tvCategoryBadge, tvAmountBadge;
+        TextView tvAvatar, tvSender, tvTime, tvSnippet, tvUnreadBadge, tvCategoryBadge, tvAmountBadge;
+        ImageView ivAvatar, ivPin;
         MaterialButton btnCopyOtp;
 
         ViewHolder(@NonNull View itemView) {
             super(itemView);
             tvAvatar = itemView.findViewById(R.id.tvAvatar);
+            ivAvatar = itemView.findViewById(R.id.ivAvatar);
+            ivPin = itemView.findViewById(R.id.ivPin);
             tvSender = itemView.findViewById(R.id.tvSender);
             tvTime = itemView.findViewById(R.id.tvTime);
             tvSnippet = itemView.findViewById(R.id.tvSnippet);
+            tvUnreadBadge = itemView.findViewById(R.id.tvUnreadBadge);
             tvCategoryBadge = itemView.findViewById(R.id.tvCategoryBadge);
             tvAmountBadge = itemView.findViewById(R.id.tvAmountBadge);
             btnCopyOtp = itemView.findViewById(R.id.btnCopyOtp);
