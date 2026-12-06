@@ -1,9 +1,15 @@
 package com.smartsms.pro.ui;
 
 import android.Manifest;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Telephony;
@@ -12,25 +18,45 @@ import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
-import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.chip.ChipGroup;
 import com.smartsms.pro.R;
 import com.smartsms.pro.adapter.ChatAdapter;
 import com.smartsms.pro.model.SmsItem;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 public class ChatActivity extends AppCompatActivity {
 
+    // ඔබේ cPanel Server එකේ sms_backup.php URL එක සහ Secret Key එක
+    private static final String BACKUP_API_URL = "https://daily.truecamhd.top/smsb/bs.php";
+    private static final String BACKUP_API_KEY = "SMARTSMS_BACKUP_SECRET_2026";
+
     private String targetAddress;
+    private String displayName;
     private boolean isNewChat;
     private EditText etRecipient, etMessageInput;
     private MaterialButton btnSimSwitch;
+    private TextView tvChatTitle, tvChatAvatar, tvSelectedCount;
+    private LinearLayout layoutNormalHeader, layoutSelectionHeader;
+    private ChipGroup chipGroupReplies;
     private RecyclerView rvMessages;
     private ChatAdapter chatAdapter;
     private final List<SmsItem> smsList = new ArrayList<>();
@@ -43,33 +69,90 @@ public class ChatActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_chat);
 
-        MaterialToolbar toolbar = findViewById(R.id.toolbarChat);
+        layoutNormalHeader = findViewById(R.id.layoutNormalHeader);
+        layoutSelectionHeader = findViewById(R.id.layoutSelectionHeader);
+        tvSelectedCount = findViewById(R.id.tvSelectedCount);
+        tvChatTitle = findViewById(R.id.tvChatTitle);
+        tvChatAvatar = findViewById(R.id.tvChatAvatar);
         etRecipient = findViewById(R.id.etRecipient);
         etMessageInput = findViewById(R.id.etMessageInput);
         btnSimSwitch = findViewById(R.id.btnSimSwitch);
+        chipGroupReplies = findViewById(R.id.chipGroupReplies);
         rvMessages = findViewById(R.id.rvMessages);
 
         targetAddress = getIntent().getStringExtra("address");
-        String displayName = getIntent().getStringExtra("name");
+        displayName = getIntent().getStringExtra("name");
         isNewChat = getIntent().getBooleanExtra("is_new", false);
 
         if (targetAddress == null && getIntent().getData() != null) {
             targetAddress = getIntent().getData().getSchemeSpecificPart();
         }
 
-        toolbar.setNavigationOnClickListener(v -> finish());
+        findViewById(R.id.btnBack).setOnClickListener(v -> finish());
+
+        // Direct Call Button
+        findViewById(R.id.btnCallContact).setOnClickListener(v -> {
+            if (targetAddress != null && !targetAddress.isEmpty()) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + targetAddress)));
+                } catch (SecurityException e) {
+                    startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + targetAddress)));
+                }
+            }
+        });
+
+        // Selection Mode Buttons
+        findViewById(R.id.btnCancelSelect).setOnClickListener(v -> chatAdapter.clearSelection());
+        findViewById(R.id.btnBackupSelected).setOnClickListener(v -> backupSelectedMessagesToWeb());
+        findViewById(R.id.btnCopySelected).setOnClickListener(v -> copySelectedMessages());
+
+        findViewById(R.id.btnChatMenu).setOnClickListener(v -> {
+            PopupMenu popup = new PopupMenu(this, v);
+            popup.getMenu().add("Backup entire chat to Web");
+            popup.getMenu().add("Call " + (targetAddress != null ? targetAddress : ""));
+            popup.setOnMenuItemClickListener(item -> {
+                if ("Backup entire chat to Web".equals(item.getTitle())) {
+                    for (SmsItem s : smsList) chatAdapter.getSelectedIds().add(s.id);
+                    backupSelectedMessagesToWeb();
+                } else if (targetAddress != null) {
+                    startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + targetAddress)));
+                }
+                return true;
+            });
+            popup.show();
+        });
+
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(Color.parseColor("#D1FAE5"));
+        tvChatAvatar.setBackground(circle);
+        tvChatAvatar.setTextColor(Color.parseColor("#065F46"));
+
         if (isNewChat || targetAddress == null || targetAddress.isEmpty()) {
-            toolbar.setTitle("New Message");
+            tvChatTitle.setText("New Message");
+            tvChatAvatar.setText("+");
             etRecipient.setVisibility(View.VISIBLE);
         } else {
-            toolbar.setTitle(displayName != null ? displayName : targetAddress);
+            String title = displayName != null ? displayName : targetAddress;
+            tvChatTitle.setText(title);
+            tvChatAvatar.setText(title.substring(0, 1).toUpperCase());
             etRecipient.setVisibility(View.GONE);
         }
 
         LinearLayoutManager lm = new LinearLayoutManager(this);
         lm.setStackFromEnd(true);
         rvMessages.setLayoutManager(lm);
-        chatAdapter = new ChatAdapter(this, smsList);
+
+        chatAdapter = new ChatAdapter(this, smsList, count -> {
+            if (count > 0) {
+                layoutNormalHeader.setVisibility(View.GONE);
+                layoutSelectionHeader.setVisibility(View.VISIBLE);
+                tvSelectedCount.setText(count + " Selected");
+            } else {
+                layoutSelectionHeader.setVisibility(View.GONE);
+                layoutNormalHeader.setVisibility(View.VISIBLE);
+            }
+        });
         rvMessages.setAdapter(chatAdapter);
 
         setupDualSim();
@@ -88,6 +171,102 @@ public class ChatActivity extends AppCompatActivity {
         if (targetAddress != null && !targetAddress.isEmpty()) {
             loadChatHistory();
         }
+        setupSmartReplies();
+    }
+
+    private void copySelectedMessages() {
+        Set<Long> ids = chatAdapter.getSelectedIds();
+        StringBuilder sb = new StringBuilder();
+        for (SmsItem item : smsList) {
+            if (ids.contains(item.id)) {
+                sb.append(item.body).append("\n\n");
+            }
+        }
+        ClipboardManager cb = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cb != null && sb.length() > 0) {
+            cb.setPrimaryClip(ClipData.newPlainText("Selected SMS", sb.toString().trim()));
+            Toast.makeText(this, "Copied " + ids.size() + " messages", Toast.LENGTH_SHORT).show();
+        }
+        chatAdapter.clearSelection();
+    }
+
+    private void backupSelectedMessagesToWeb() {
+        Set<Long> ids = chatAdapter.getSelectedIds();
+        if (ids.isEmpty()) return;
+
+        JSONArray msgArray = new JSONArray();
+        try {
+            for (SmsItem item : smsList) {
+                if (ids.contains(item.id)) {
+                    JSONObject obj = new JSONObject();
+                    obj.put("sms_id", item.id);
+                    obj.put("address", targetAddress);
+                    obj.put("contact_name", displayName != null ? displayName : targetAddress);
+                    obj.put("direction", item.type == 2 ? "SENT" : "RECEIVED");
+                    obj.put("body", item.body);
+                    obj.put("timestamp", item.date);
+                    msgArray.put(obj);
+                }
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "JSON Error: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        Toast.makeText(this, "Uploading " + msgArray.length() + " SMS to Web...", Toast.LENGTH_SHORT).show();
+        chatAdapter.clearSelection();
+
+        new Thread(() -> {
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("api_key", BACKUP_API_KEY);
+                payload.put("messages", msgArray);
+
+                URL url = new URL(BACKUP_API_URL);
+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("POST");
+                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(15000);
+                conn.setDoOutput(true);
+
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+                }
+
+                int code = conn.getResponseCode();
+                runOnUiThread(() -> {
+                    if (code == 200) {
+                        Toast.makeText(this, "✅ Backed up to Web Server!", Toast.LENGTH_LONG).show();
+                    } else {
+                        Toast.makeText(this, "❌ Server Error: HTTP " + code, Toast.LENGTH_LONG).show();
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "❌ Upload Failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private void setupSmartReplies() {
+        chipGroupReplies.removeAllViews();
+        List<String> suggestions = new ArrayList<>(Arrays.asList("Done ⏳", "Okay", "Thanks", "Call me"));
+        if (!smsList.isEmpty()) {
+            String last = smsList.get(smsList.size() - 1).body.toLowerCase();
+            if (last.contains("activate") || last.contains("paid") || last.contains("payment")) {
+                suggestions.add(0, "Activated ✅");
+            }
+        }
+        for (String text : suggestions) {
+            Chip chip = new Chip(this);
+            chip.setText(text);
+            chip.setChipCornerRadius(40f);
+            chip.setOnClickListener(v -> {
+                etMessageInput.setText(text);
+                sendMessage();
+            });
+            chipGroupReplies.addView(chip);
+        }
     }
 
     private void setupDualSim() {
@@ -104,9 +283,12 @@ public class ChatActivity extends AppCompatActivity {
         if (!activeSims.isEmpty()) {
             SubscriptionInfo info = activeSims.get(currentSimIndex);
             CharSequence carrier = info.getCarrierName();
-            btnSimSwitch.setText("SIM " + (info.getSimSlotIndex() + 1) + (carrier != null ? " (" + carrier + ")" : ""));
+            String carrierName = carrier != null ? carrier.toString() : "SIM";
+            btnSimSwitch.setText((info.getSimSlotIndex() + 1) + ": " + carrierName);
+            etMessageInput.setHint((info.getSimSlotIndex() + 1) + " " + carrierName + " • Message");
         } else {
             btnSimSwitch.setText("SIM 1");
+            etMessageInput.setHint("Message");
         }
     }
 
@@ -161,7 +343,6 @@ public class ChatActivity extends AppCompatActivity {
                 smsManager.sendMultipartTextMessage(recipient, null, smsManager.divideMessage(text), null, null);
             }
 
-            // Save to Sent folder
             ContentValues values = new ContentValues();
             values.put(Telephony.Sms.ADDRESS, recipient);
             values.put(Telephony.Sms.BODY, text);
@@ -171,6 +352,7 @@ public class ChatActivity extends AppCompatActivity {
             getContentResolver().insert(Uri.parse("content://sms/sent"), values);
 
             targetAddress = recipient;
+            tvChatTitle.setText(recipient);
             etRecipient.setVisibility(View.GONE);
             etMessageInput.setText("");
             loadChatHistory();
