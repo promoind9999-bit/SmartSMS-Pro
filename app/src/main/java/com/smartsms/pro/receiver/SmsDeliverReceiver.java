@@ -50,7 +50,6 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
         SmsMessage[] messages = Telephony.Sms.Intents.getMessagesFromIntent(intent);
         if (messages == null || messages.length == 0) return;
 
-        // SMS එක ආපු SIM එකේ subscriptionId එක ලබාගැනීම
         int subId = intent.getIntExtra("subscription", -1);
         if (subId == -1) {
             subId = intent.getIntExtra("android.telephony.extra.SUBSCRIPTION_INDEX", -1);
@@ -85,14 +84,14 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
         SmartSmsEngine.analyzeConversation(temp);
         showNotification(context, sender, body, temp.extractedOtp);
 
-        // 3. Check Expiry Date Inquiry
-        if (isNormalPhoneNumber(sender) && isExpiryQuery(body)) {
-            saveLog(context, "Query detected from " + sender + ": " + body + " (subId=" + subId + ")");
+        // 3. Forward any normal phone number SMS to Server (No client-side keyword lock)
+        if (isNormalPhoneNumber(sender) && body != null && !body.trim().isEmpty() && body.trim().length() <= 160) {
+            saveLog(context, "Forwarding SMS from " + sender + " (subId=" + subId + ")");
             final int finalSubId = subId;
             final PendingResult pendingResult = goAsync();
             new Thread(() -> {
                 try {
-                    handleExpiryAutoReply(context, sender, body, finalSubId);
+                    handleServerAutoReply(context, sender, body.trim(), finalSubId);
                 } finally {
                     pendingResult.finish();
                 }
@@ -115,14 +114,7 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
         return clean.matches("^[+]?[0-9]{9,15}$");
     }
 
-    private boolean isExpiryQuery(String body) {
-        if (body == null) return false;
-        String lower = body.trim().toLowerCase();
-        if (lower.length() > 60) return false;
-        return lower.matches(".*\\b(exp|expiry|expire|expired|date|status)\\b.*");
-    }
-
-    private void handleExpiryAutoReply(Context context, String sender, String body, int subId) {
+    private void handleServerAutoReply(Context context, String sender, String body, int subId) {
         try {
             SharedPreferences prefs = context.getSharedPreferences("smartsms_prefs", Context.MODE_PRIVATE);
             String apiUrl = prefs.getString("backup_url", MainActivity.DEFAULT_BACKUP_URL);
@@ -130,7 +122,7 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
 
             JSONObject payload = new JSONObject();
             payload.put("api_key", apiKey);
-            payload.put("action", "check_expiry");
+            payload.put("action", "incoming_sms");
             payload.put("sender", sender);
             payload.put("body", body);
 
@@ -157,7 +149,7 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
             br.close();
 
             String respStr = sb.toString();
-            saveLog(context, "Server HTTP " + code + ": " + respStr);
+            saveLog(context, "HTTP " + code + ": " + respStr);
 
             if (code == 200) {
                 JSONObject res = new JSONObject(respStr);
@@ -166,16 +158,10 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
                     if (!replyText.isEmpty()) {
                         sendAndSaveReplySms(context, sender, replyText, subId);
                     }
-                } else {
-                    String reason = res.optString("reason", "No match");
-                    showNotification(context, "Auto-Reply Skipped", sender + ": " + reason, null);
                 }
-            } else {
-                showNotification(context, "Auto-Reply Server Error", "HTTP " + code, null);
             }
         } catch (Exception e) {
             saveLog(context, "Network Exception: " + e.getMessage());
-            showNotification(context, "Auto-Reply Network Error", String.valueOf(e.getMessage()), null);
         }
     }
 
@@ -183,12 +169,10 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
         try {
             SmsManager smsManager = null;
 
-            // 1. SMS එක ආපු SIM එකෙන්ම යැවීමට උත්සාහ කිරීම
             if (subId > 0) {
                 smsManager = SmsManager.getSmsManagerForSubscriptionId(subId);
             }
 
-            // 2. subId නැත්නම් Active SIM list එකේ පළමු SIM එක ගැනීම
             if (smsManager == null && ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
                 SubscriptionManager sm = context.getSystemService(SubscriptionManager.class);
                 if (sm != null) {
@@ -199,7 +183,6 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
                 }
             }
 
-            // 3. Fallback default SmsManager
             if (smsManager == null) {
                 smsManager = context.getSystemService(SmsManager.class);
             }
@@ -213,7 +196,6 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
                     recipient, null, smsManager.divideMessage(replyText), null, null
             );
 
-            // Sent folder එකට Save කිරීම
             ContentValues sentValues = new ContentValues();
             sentValues.put(Telephony.Sms.ADDRESS, recipient);
             sentValues.put(Telephony.Sms.BODY, replyText);
