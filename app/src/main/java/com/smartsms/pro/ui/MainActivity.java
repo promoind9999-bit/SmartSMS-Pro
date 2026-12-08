@@ -99,7 +99,7 @@ public class MainActivity extends AppCompatActivity {
                             .putString("chat_bg_type", "image")
                             .putString("chat_bg_value", uri.toString())
                             .apply();
-                    Toast.makeText(this, "✅ Chat wallpaper saved!", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Chat wallpaper saved!", Toast.LENGTH_SHORT).show();
                 }
             });
 
@@ -221,6 +221,7 @@ public class MainActivity extends AppCompatActivity {
     private void showWebSettingsDialog() {
         String currentUrl = prefs.getString("backup_url", DEFAULT_BACKUP_URL);
         String currentKey = prefs.getString("backup_api_key", DEFAULT_API_KEY);
+        String savedVaultPass = prefs.getString("vault_enc_password", "");
 
         ScrollView scrollView = new ScrollView(this);
         LinearLayout container = new LinearLayout(this);
@@ -228,20 +229,19 @@ public class MainActivity extends AppCompatActivity {
         container.setPadding(48, 24, 48, 16);
         scrollView.addView(container);
 
-        // Full SMS Backup & Restore Section
         TextView lblVault = new TextView(this);
-        lblVault.setText("☁️ Full SMS Backup & Restore (50,000+ SMS Safe)");
+        lblVault.setText("🔒 AES-256 Encrypted SMS Vault (50,000+ Safe)");
         lblVault.setTextSize(13f);
         lblVault.setTextColor(Color.parseColor("#007AFF"));
         container.addView(lblVault);
 
         MaterialButton btnFullBackup = new MaterialButton(this);
-        btnFullBackup.setText("Backup All SMS to Web");
+        btnFullBackup.setText("Encrypt & Backup All SMS to Web");
         btnFullBackup.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#007AFF")));
         container.addView(btnFullBackup);
 
         MaterialButton btnFullRestore = new MaterialButton(this);
-        btnFullRestore.setText("Restore All SMS from Web");
+        btnFullRestore.setText("Decrypt & Restore All SMS from Web");
         btnFullRestore.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#34C759")));
         container.addView(btnFullRestore);
 
@@ -249,6 +249,17 @@ public class MainActivity extends AppCompatActivity {
         btnWallpaper.setText("Change Chat Background / Wallpaper");
         btnWallpaper.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#5856D6")));
         container.addView(btnWallpaper);
+
+        TextView lblVaultPass = new TextView(this);
+        lblVaultPass.setText("\nVault Encryption Password (Keep Secret):");
+        lblVaultPass.setTextSize(12f);
+        container.addView(lblVaultPass);
+
+        final EditText etVaultPass = new EditText(this);
+        etVaultPass.setText(savedVaultPass);
+        etVaultPass.setHint("Set your private AES-256 password");
+        etVaultPass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        container.addView(etVaultPass);
 
         TextView lblUrl = new TextView(this);
         lblUrl.setText("\nWeb Backup / Payment API URL:");
@@ -290,6 +301,7 @@ public class MainActivity extends AppCompatActivity {
                 .setPositiveButton("Save", (dialog, which) -> {
                     String newUrl = etUrl.getText().toString().trim();
                     String newKey = etKey.getText().toString().trim();
+                    String newPass = etVaultPass.getText().toString().trim();
                     if (newUrl.isEmpty()) newUrl = DEFAULT_BACKUP_URL;
                     if (!newUrl.startsWith("http://") && !newUrl.startsWith("https://")) {
                         newUrl = "https://" + newUrl;
@@ -299,6 +311,7 @@ public class MainActivity extends AppCompatActivity {
                     prefs.edit()
                             .putString("backup_url", newUrl)
                             .putString("backup_api_key", newKey)
+                            .putString("vault_enc_password", newPass)
                             .apply();
                     Toast.makeText(this, "Settings Saved", Toast.LENGTH_SHORT).show();
                 })
@@ -314,13 +327,15 @@ public class MainActivity extends AppCompatActivity {
                 .create();
 
         btnFullBackup.setOnClickListener(v -> {
+            String pass = etVaultPass.getText().toString().trim();
             settingsDialog.dismiss();
-            runBatchOperationWithDialog(true);
+            promptVaultPasswordAndRun(true, pass);
         });
 
         btnFullRestore.setOnClickListener(v -> {
+            String pass = etVaultPass.getText().toString().trim();
             settingsDialog.dismiss();
-            runBatchOperationWithDialog(false);
+            promptVaultPasswordAndRun(false, pass);
         });
 
         btnWallpaper.setOnClickListener(v -> {
@@ -329,6 +344,32 @@ public class MainActivity extends AppCompatActivity {
         });
 
         settingsDialog.show();
+    }
+
+    private void promptVaultPasswordAndRun(boolean isBackup, String prefilledPass) {
+        final EditText inputPass = new EditText(this);
+        inputPass.setHint("Enter AES-256 Vault Password");
+        inputPass.setText(prefilledPass);
+        inputPass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        inputPass.setPadding(48, 32, 48, 32);
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(isBackup ? "Encrypt & Backup SMS" : "Decrypt & Restore SMS")
+                .setMessage(isBackup
+                        ? "All SMS will be encrypted on your phone with AES-256 before uploading. Remember this password to restore later!"
+                        : "Enter the same AES-256 password used during backup to decrypt and restore your messages.")
+                .setView(inputPass)
+                .setPositiveButton(isBackup ? "Start Backup" : "Start Restore", (d, w) -> {
+                    String pass = inputPass.getText().toString().trim();
+                    if (pass.length() < 4) {
+                        Toast.makeText(this, "Password must be at least 4 characters!", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    prefs.edit().putString("vault_enc_password", pass).apply();
+                    runBatchOperationWithDialog(isBackup, pass);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void showGlobalWallpaperPicker() {
@@ -379,13 +420,13 @@ public class MainActivity extends AppCompatActivity {
         Toast.makeText(this, "Chat background updated!", Toast.LENGTH_SHORT).show();
     }
 
-    private void runBatchOperationWithDialog(boolean isBackup) {
+    private void runBatchOperationWithDialog(boolean isBackup, String vaultPassword) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(52, 36, 52, 24);
 
         TextView tvStatus = new TextView(this);
-        tvStatus.setText(isBackup ? "Starting full backup..." : "Starting safe restore...");
+        tvStatus.setText(isBackup ? "Starting encrypted backup..." : "Starting decrypted restore...");
         tvStatus.setTextSize(14f);
         box.addView(tvStatus);
 
@@ -401,7 +442,7 @@ public class MainActivity extends AppCompatActivity {
         AtomicBoolean cancelFlag = new AtomicBoolean(false);
 
         AlertDialog progressDialog = new MaterialAlertDialogBuilder(this)
-                .setTitle(isBackup ? "Backing Up All SMS" : "Restoring All SMS")
+                .setTitle(isBackup ? "AES-256 Encrypted Backup" : "AES-256 Safe Restore")
                 .setView(box)
                 .setCancelable(false)
                 .setNegativeButton("Stop / Cancel", (d, w) -> cancelFlag.set(true))
@@ -434,9 +475,9 @@ public class MainActivity extends AppCompatActivity {
         };
 
         if (isBackup) {
-            SmsBackupRestoreManager.startFullBackup(this, cancelFlag, callback);
+            SmsBackupRestoreManager.startFullBackup(this, vaultPassword, cancelFlag, callback);
         } else {
-            SmsBackupRestoreManager.startFullRestore(this, cancelFlag, callback);
+            SmsBackupRestoreManager.startFullRestore(this, vaultPassword, cancelFlag, callback);
         }
     }
 
