@@ -4,7 +4,6 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.format.DateUtils;
@@ -32,17 +31,6 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
         void onArchive(Conversation conversation);
     }
 
-    private static final int[] AVATAR_BG_COLORS = {
-            Color.parseColor("#D3E3FD"), Color.parseColor("#C4EED0"),
-            Color.parseColor("#F9DEDC"), Color.parseColor("#FEEFC3"),
-            Color.parseColor("#E8DEF8"), Color.parseColor("#CEEAD6")
-    };
-    private static final int[] AVATAR_TEXT_COLORS = {
-            Color.parseColor("#041E49"), Color.parseColor("#072711"),
-            Color.parseColor("#410E0B"), Color.parseColor("#3F2E00"),
-            Color.parseColor("#1D192B"), Color.parseColor("#0D652D")
-    };
-
     private final Context context;
     private final List<Conversation> list;
     private final OnConversationAction listener;
@@ -68,7 +56,18 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
         h.tvSender.setText(name);
         h.ivPin.setVisibility(c.isPinned ? View.VISIBLE : View.GONE);
 
-        // 1. Check Real Contact Photo -> 2. Check SL Bank/Telco Brand Logo -> 3. Fallback Letter
+        // iOS Signature Blue Unread Dot on the Left
+        if (c.unreadCount > 0) {
+            h.viewUnreadDot.setVisibility(View.VISIBLE);
+            GradientDrawable dot = new GradientDrawable();
+            dot.setShape(GradientDrawable.OVAL);
+            dot.setColor(Color.parseColor("#007AFF"));
+            h.viewUnreadDot.setBackground(dot);
+        } else {
+            h.viewUnreadDot.setVisibility(View.INVISIBLE);
+        }
+
+        // Contact Photo -> SL Brand Logo -> iOS Gray Gradient Initials
         Drawable contactPhoto = BrandHelper.loadCircularContactPhoto(context, c.photoUri);
         BrandHelper.BrandStyle brand = BrandHelper.detectBrand(c.address);
 
@@ -84,73 +83,39 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
             h.ivAvatar.setVisibility(View.GONE);
             h.tvAvatar.setVisibility(View.VISIBLE);
             h.tvAvatar.setText(name.length() > 0 ? name.substring(0, 1).toUpperCase() : "#");
-            int colorIndex = Math.abs(name.hashCode()) % AVATAR_BG_COLORS.length;
-            GradientDrawable circle = new GradientDrawable();
+            GradientDrawable circle = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{Color.parseColor("#A4AAB3"), Color.parseColor("#8E8E93")}
+            );
             circle.setShape(GradientDrawable.OVAL);
-            circle.setColor(AVATAR_BG_COLORS[colorIndex]);
             h.tvAvatar.setBackground(circle);
-            h.tvAvatar.setTextColor(AVATAR_TEXT_COLORS[colorIndex]);
-        }
-
-        h.tvSender.setTypeface(null, c.unreadCount > 0 ? Typeface.BOLD : Typeface.NORMAL);
-        h.tvSnippet.setTypeface(null, c.unreadCount > 0 ? Typeface.BOLD : Typeface.NORMAL);
-
-        if (c.unreadCount > 0) {
-            h.tvUnreadBadge.setVisibility(View.VISIBLE);
-            h.tvUnreadBadge.setText(String.valueOf(c.unreadCount));
-            GradientDrawable pill = new GradientDrawable();
-            pill.setCornerRadius(30f);
-            pill.setColor(Color.parseColor("#00A884"));
-            h.tvUnreadBadge.setBackground(pill);
-            h.tvUnreadBadge.setTextColor(Color.WHITE);
-        } else {
-            h.tvUnreadBadge.setVisibility(View.GONE);
         }
 
         h.tvSnippet.setText(c.snippet);
-        h.tvTime.setText(DateUtils.getRelativeTimeSpanString(c.date, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS));
+        CharSequence rel = DateUtils.getRelativeTimeSpanString(c.date, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS);
+        h.tvTime.setText(rel + " ›");
 
-        GradientDrawable badgeBg = new GradientDrawable();
-        badgeBg.setCornerRadius(12f);
-        h.tvCategoryBadge.setText(c.category);
+        boolean hasAmount = "BANKING".equals(c.category) && c.bankAmount > 0;
+        boolean hasOtp = "OTP".equals(c.category) && c.extractedOtp != null;
+        h.layoutSmartStrip.setVisibility((hasAmount || hasOtp) ? View.VISIBLE : View.GONE);
 
-        switch (c.category) {
-            case "BANKING":
-                badgeBg.setColor(Color.parseColor("#E0F2FE"));
-                h.tvCategoryBadge.setTextColor(Color.parseColor("#0369A1"));
-                break;
-            case "OTP":
-                badgeBg.setColor(Color.parseColor("#FEF3C7"));
-                h.tvCategoryBadge.setTextColor(Color.parseColor("#B45309"));
-                break;
-            case "PROMO":
-                badgeBg.setColor(Color.parseColor("#F3E8FF"));
-                h.tvCategoryBadge.setTextColor(Color.parseColor("#7E22CE"));
-                break;
-            default:
-                badgeBg.setColor(Color.parseColor("#E5E7EB"));
-                h.tvCategoryBadge.setTextColor(Color.parseColor("#374151"));
-                break;
-        }
-        h.tvCategoryBadge.setBackground(badgeBg);
-
-        if ("BANKING".equals(c.category) && c.bankAmount > 0) {
+        if (hasAmount) {
             h.tvAmountBadge.setVisibility(View.VISIBLE);
             String prefix = c.isCredit ? "+ Rs. " : "- Rs. ";
             h.tvAmountBadge.setText(String.format(Locale.US, "%s%,.2f", prefix, c.bankAmount));
-            h.tvAmountBadge.setTextColor(c.isCredit ? Color.parseColor("#16A34A") : Color.parseColor("#DC2626"));
+            h.tvAmountBadge.setTextColor(c.isCredit ? Color.parseColor("#34C759") : Color.parseColor("#FF3B30"));
         } else {
             h.tvAmountBadge.setVisibility(View.GONE);
         }
 
-        if ("OTP".equals(c.category) && c.extractedOtp != null) {
+        if (hasOtp) {
             h.btnCopyOtp.setVisibility(View.VISIBLE);
             h.btnCopyOtp.setText("Copy " + c.extractedOtp);
             h.btnCopyOtp.setOnClickListener(v -> {
                 ClipboardManager cb = (ClipboardManager) context.getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cb != null) {
                     cb.setPrimaryClip(ClipData.newPlainText("OTP", c.extractedOtp));
-                    Toast.makeText(context, "OTP " + c.extractedOtp + " copied!", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(context, "OTP " + c.extractedOtp + " copied", Toast.LENGTH_SHORT).show();
                 }
             });
         } else {
@@ -161,8 +126,8 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
 
         h.itemView.setOnLongClickListener(v -> {
             PopupMenu popup = new PopupMenu(context, v);
-            popup.getMenu().add(c.isPinned ? "Unpin chat" : "Pin to top");
-            popup.getMenu().add("Archive chat");
+            popup.getMenu().add(c.isPinned ? "Unpin" : "Pin");
+            popup.getMenu().add("Hide / Archive");
             popup.setOnMenuItemClickListener(item -> {
                 if (item.getTitle().toString().contains("Pin") || item.getTitle().toString().contains("Unpin")) {
                     listener.onTogglePin(c);
@@ -182,20 +147,21 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
     }
 
     static class ViewHolder extends RecyclerView.ViewHolder {
-        TextView tvAvatar, tvSender, tvTime, tvSnippet, tvUnreadBadge, tvCategoryBadge, tvAmountBadge;
+        View viewUnreadDot, layoutSmartStrip;
+        TextView tvAvatar, tvSender, tvTime, tvSnippet, tvAmountBadge;
         ImageView ivAvatar, ivPin;
         MaterialButton btnCopyOtp;
 
         ViewHolder(@NonNull View itemView) {
             super(itemView);
+            viewUnreadDot = itemView.findViewById(R.id.viewUnreadDot);
+            layoutSmartStrip = itemView.findViewById(R.id.layoutSmartStrip);
             tvAvatar = itemView.findViewById(R.id.tvAvatar);
             ivAvatar = itemView.findViewById(R.id.ivAvatar);
             ivPin = itemView.findViewById(R.id.ivPin);
             tvSender = itemView.findViewById(R.id.tvSender);
             tvTime = itemView.findViewById(R.id.tvTime);
             tvSnippet = itemView.findViewById(R.id.tvSnippet);
-            tvUnreadBadge = itemView.findViewById(R.id.tvUnreadBadge);
-            tvCategoryBadge = itemView.findViewById(R.id.tvCategoryBadge);
             tvAmountBadge = itemView.findViewById(R.id.tvAmountBadge);
             btnCopyOtp = itemView.findViewById(R.id.btnCopyOtp);
         }
