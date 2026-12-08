@@ -35,11 +35,21 @@ public class SmsBackupRestoreManager {
     private static final int BATCH_SIZE = 500;
     private static final int MAX_RETRIES = 3;
 
-    // 1. FULL BACKUP ALL SMS IN CHUNKS OF 500 (Handles 50,000+ SMS Safely)
-    public static void startFullBackup(Context context, AtomicBoolean cancelFlag, ProgressCallback callback) {
+    // 1. AES-256 ENCRYPTED FULL BACKUP IN CHUNKS OF 500
+    public static void startFullBackup(Context context, String vaultPassword, AtomicBoolean cancelFlag, ProgressCallback callback) {
         Handler mainHandler = new Handler(Looper.getMainLooper());
 
         new Thread(() -> {
+            final SmsCryptoHelper crypto;
+            try {
+                mainHandler.post(() -> callback.onProgress(0, 100, "Initializing AES-256 encryption key..."));
+                crypto = new SmsCryptoHelper(vaultPassword);
+            } catch (Exception e) {
+                final String err = e.getMessage();
+                mainHandler.post(() -> callback.onComplete(false, "Encryption setup failed: " + err));
+                return;
+            }
+
             SharedPreferences prefs = context.getSharedPreferences("smartsms_prefs", Context.MODE_PRIVATE);
             String apiUrl = prefs.getString("backup_url", MainActivity.DEFAULT_BACKUP_URL);
             String apiKey = prefs.getString("backup_api_key", MainActivity.DEFAULT_API_KEY);
@@ -61,7 +71,7 @@ public class SmsBackupRestoreManager {
             }
 
             final int finalTotal = totalSms;
-            mainHandler.post(() -> callback.onProgress(0, finalTotal, "Preparing backup of " + finalTotal + " messages..."));
+            mainHandler.post(() -> callback.onProgress(0, finalTotal, "Encrypting & uploading " + finalTotal + " messages..."));
 
             long lastId = 0;
             int processed = 0;
@@ -92,12 +102,17 @@ public class SmsBackupRestoreManager {
                             rowsRead++;
 
                             if (addr != null && !addr.trim().isEmpty() && date > 0) {
+                                String rawBody = (body != null) ? body : "";
+                                String encryptedBody = crypto.encrypt(rawBody);
+
                                 JSONObject obj = new JSONObject();
-                                obj.put("address", addr);
-                                obj.put("body", body != null ? body : "");
+                                obj.put("address", addr.trim());
+                                obj.put("body", encryptedBody);
+                                obj.put("plain_len", rawBody.length());
                                 obj.put("date", date);
                                 obj.put("type", type);
                                 obj.put("read", read);
+                                obj.put("is_encrypted", 1);
                                 batchArray.put(obj);
                             }
                         }
@@ -105,7 +120,7 @@ public class SmsBackupRestoreManager {
                 } catch (Exception e) {
                     final int doneAtError = processed;
                     final String errMsg = e.getMessage();
-                    mainHandler.post(() -> callback.onComplete(false, "Read error at " + doneAtError + ": " + errMsg));
+                    mainHandler.post(() -> callback.onComplete(false, "Read/Encrypt error at " + doneAtError + ": " + errMsg));
                     return;
                 }
 
@@ -151,17 +166,17 @@ public class SmsBackupRestoreManager {
                 lastId = maxIdInBatch;
                 processed += rowsRead;
                 final int currentProgress = Math.min(processed, finalTotal);
-                mainHandler.post(() -> callback.onProgress(currentProgress, finalTotal, "Backed up " + currentProgress + " / " + finalTotal + " SMS..."));
+                mainHandler.post(() -> callback.onProgress(currentProgress, finalTotal, "Encrypted & Backed up " + currentProgress + " / " + finalTotal + " SMS..."));
             }
 
             final int finalInserted = totalNewlyInserted;
             final int finalProcessed = processed;
-            mainHandler.post(() -> callback.onComplete(true, "✅ Backup Complete!\nChecked: " + finalProcessed + " SMS\nNewly Saved to Web: " + finalInserted + " SMS"));
+            mainHandler.post(() -> callback.onComplete(true, "✅ AES-256 Encrypted Backup Complete!\nChecked: " + finalProcessed + " SMS\nNewly Saved to Vault: " + finalInserted + " SMS"));
         }).start();
     }
 
-    // 2. 100% SAFE ZERO-DUPLICATE RESTORE IN CHUNKS OF 500
-    public static void startFullRestore(Context context, AtomicBoolean cancelFlag, ProgressCallback callback) {
+    // 2. 100% SAFE DECRYPTED ZERO-DUPLICATE RESTORE
+    public static void startFullRestore(Context context, String vaultPassword, AtomicBoolean cancelFlag, ProgressCallback callback) {
         Handler mainHandler = new Handler(Looper.getMainLooper());
 
         if (!isDefaultSmsApp(context)) {
@@ -170,11 +185,21 @@ public class SmsBackupRestoreManager {
         }
 
         new Thread(() -> {
+            final SmsCryptoHelper crypto;
+            try {
+                mainHandler.post(() -> callback.onProgress(0, 100, "Deriving AES-256 decryption key..."));
+                crypto = new SmsCryptoHelper(vaultPassword);
+            } catch (Exception e) {
+                final String err = e.getMessage();
+                mainHandler.post(() -> callback.onComplete(false, "Decryption setup failed: " + err));
+                return;
+            }
+
             SharedPreferences prefs = context.getSharedPreferences("smartsms_prefs", Context.MODE_PRIVATE);
             String apiUrl = prefs.getString("backup_url", MainActivity.DEFAULT_BACKUP_URL);
             String apiKey = prefs.getString("backup_api_key", MainActivity.DEFAULT_API_KEY);
 
-            mainHandler.post(() -> callback.onProgress(0, 100, "Checking server backup count..."));
+            mainHandler.post(() -> callback.onProgress(0, 100, "Checking server vault count..."));
 
             int totalOnServer = 0;
             try {
@@ -190,7 +215,7 @@ public class SmsBackupRestoreManager {
             }
 
             if (totalOnServer == 0) {
-                mainHandler.post(() -> callback.onComplete(false, "No backed-up SMS found on web server."));
+                mainHandler.post(() -> callback.onComplete(false, "No backed-up SMS found in web vault."));
                 return;
             }
 
@@ -267,12 +292,22 @@ public class SmsBackupRestoreManager {
                     if (rowId > lastServerId) lastServerId = rowId;
 
                     String addr = obj.optString("address", "").trim();
-                    String body = obj.optString("body", "");
+                    String storedBody = obj.optString("body", "");
                     long date   = obj.optLong("sms_date", 0);
                     int type    = obj.optInt("sms_type", 1);
                     int isRead  = obj.optInt("is_read", 1);
 
                     if (addr.isEmpty() || date <= 0) continue;
+
+                    String decryptedBody;
+                    try {
+                        decryptedBody = crypto.decrypt(storedBody);
+                    } catch (Exception decryptEx) {
+                        final int restoredBeforeFail = restoredCount;
+                        mainHandler.post(() -> callback.onComplete(false,
+                                "❌ Wrong Vault Password! Decryption failed.\nNo corrupted messages were added. (Restored so far: " + restoredBeforeFail + ")"));
+                        return;
+                    }
 
                     String key = addr + "|" + date + "|" + type;
                     if (existingKeys.contains(key)) {
@@ -283,7 +318,7 @@ public class SmsBackupRestoreManager {
                     existingKeys.add(key);
                     ContentValues cv = new ContentValues();
                     cv.put(Telephony.Sms.ADDRESS, addr);
-                    cv.put(Telephony.Sms.BODY, body);
+                    cv.put(Telephony.Sms.BODY, decryptedBody);
                     cv.put(Telephony.Sms.DATE, date);
                     cv.put(Telephony.Sms.DATE_SENT, date);
                     cv.put(Telephony.Sms.TYPE, type);
@@ -301,13 +336,13 @@ public class SmsBackupRestoreManager {
                 downloaded += items.length();
                 final int curr = Math.min(downloaded, finalTotal);
                 final int restNow = restoredCount;
-                mainHandler.post(() -> callback.onProgress(curr, finalTotal, "Restoring " + curr + " / " + finalTotal + " (Added: " + restNow + ")..."));
+                mainHandler.post(() -> callback.onProgress(curr, finalTotal, "Decrypting & Restoring " + curr + " / " + finalTotal + " (Added: " + restNow + ")..."));
             }
 
             context.getContentResolver().notifyChange(smsUri, null);
             final int fRestored = restoredCount;
             final int fSkipped = skippedDuplicates;
-            mainHandler.post(() -> callback.onComplete(true, "✅ 100% Safe Restore Complete!\nRestored: " + fRestored + " SMS\nDuplicates Skipped: " + fSkipped + " SMS"));
+            mainHandler.post(() -> callback.onComplete(true, "✅ 100% Safe Decrypted Restore Complete!\nRestored: " + fRestored + " SMS\nDuplicates Skipped: " + fSkipped + " SMS"));
         }).start();
     }
 
