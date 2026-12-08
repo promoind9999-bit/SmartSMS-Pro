@@ -25,6 +25,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
@@ -69,6 +70,8 @@ public class MainActivity extends AppCompatActivity {
     private TextView btnSetDefault, tvLargeTitle, tvTotalCredit, tvTotalDebit;
     private MaterialCardView cardFinanceSummary;
     private View scrollFilterPills;
+    private EditText etSearch;
+    private BottomNavigationView bottomNav;
     private SharedPreferences prefs;
 
     private int currentTab = 0; // 0 = Messages, 1 = Calls, 2 = Banking
@@ -96,9 +99,24 @@ public class MainActivity extends AppCompatActivity {
         scrollFilterPills = findViewById(R.id.scrollFilterPills);
         tvTotalCredit = findViewById(R.id.tvTotalCredit);
         tvTotalDebit = findViewById(R.id.tvTotalDebit);
-        EditText etSearch = findViewById(R.id.etSearch);
+        etSearch = findViewById(R.id.etSearch);
         ChipGroup chipGroupFilters = findViewById(R.id.chipGroupFilters);
-        BottomNavigationView bottomNav = findViewById(R.id.bottomNav);
+        bottomNav = findViewById(R.id.bottomNav);
+
+        // Smooth System Back Handling on Main Screen
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (!searchQuery.isEmpty()) {
+                    etSearch.setText("");
+                } else if (currentTab != 0) {
+                    bottomNav.setSelectedItemId(0);
+                } else {
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                }
+            }
+        });
 
         findViewById(R.id.btnIosSettings).setOnClickListener(v -> showWebSettingsDialog());
         findViewById(R.id.btnIosCompose).setOnClickListener(v -> {
@@ -107,7 +125,7 @@ public class MainActivity extends AppCompatActivity {
             } else {
                 Intent intent = new Intent(this, ChatActivity.class);
                 intent.putExtra("is_new", true);
-                startActivity(intent);
+                openChatSmoothly(intent);
             }
         });
 
@@ -122,7 +140,7 @@ public class MainActivity extends AppCompatActivity {
                 Intent intent = new Intent(MainActivity.this, ChatActivity.class);
                 intent.putExtra("address", conv.address);
                 intent.putExtra("name", conv.displayName);
-                startActivity(intent);
+                openChatSmoothly(intent);
             }
 
             @Override
@@ -171,6 +189,15 @@ public class MainActivity extends AppCompatActivity {
         });
 
         checkPermissionsAndLoad();
+    }
+
+    private void openChatSmoothly(Intent intent) {
+        startActivity(intent);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, android.R.anim.fade_in, android.R.anim.fade_out);
+        } else {
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+        }
     }
 
     private void showWebSettingsDialog() {
@@ -247,7 +274,6 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    // iOS Swipe Gestures (Right = iOS Orange Pin, Left = iOS Red Archive)
     private void setupSwipeGestures() {
         ItemTouchHelper.SimpleCallback swipeCallback = new ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT) {
             @Override
@@ -284,11 +310,11 @@ public class MainActivity extends AppCompatActivity {
                 textPaint.setFakeBoldText(true);
 
                 if (dX > 0) {
-                    paint.setColor(Color.parseColor("#FF9500")); // iOS System Orange
+                    paint.setColor(Color.parseColor("#FF9500"));
                     c.drawRect((float) itemView.getLeft(), (float) itemView.getTop(), dX, (float) itemView.getBottom(), paint);
                     c.drawText("Pin", itemView.getLeft() + 45f, itemView.getTop() + (itemView.getHeight() / 2f) + 12f, textPaint);
                 } else if (dX < 0) {
-                    paint.setColor(Color.parseColor("#FF3B30")); // iOS System Red
+                    paint.setColor(Color.parseColor("#FF3B30"));
                     c.drawRect((float) itemView.getRight() + dX, (float) itemView.getTop(), (float) itemView.getRight(), (float) itemView.getBottom(), paint);
                     c.drawText("Hide", itemView.getRight() - 130f, itemView.getTop() + (itemView.getHeight() / 2f) + 12f, textPaint);
                 }
