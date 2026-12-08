@@ -12,64 +12,66 @@
         android:background="?attr/colorSurface"
         app:elevation="0dp">
 
-        <!-- WhatsApp Style Top Header with Settings Icon -->
+        <!-- iOS Top Action Bar (Filters / Settings / Compose) -->
         <RelativeLayout
             android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="8dp">
+            android:layout_height="44dp"
+            android:paddingHorizontal="16dp">
 
             <TextView
-                android:id="@+id/tvAppHeader"
+                android:id="@+id/btnIosSettings"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_centerVertical="true"
-                android:text="SmartSMS Pro"
-                android:textColor="#008069"
-                android:textSize="22sp"
-                android:textStyle="bold" />
+                android:layout_height="match_parent"
+                android:layout_alignParentStart="true"
+                android:gravity="center_vertical"
+                android:text="Settings"
+                android:textColor="#007AFF"
+                android:textSize="16sp" />
 
-            <LinearLayout
+            <TextView
+                android:id="@+id/btnSetDefault"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_centerInParent="true"
+                android:gravity="center"
+                android:text="Set Default SMS"
+                android:textColor="#FF3B30"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <ImageButton
+                android:id="@+id/btnIosCompose"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
                 android:layout_alignParentEnd="true"
                 android:layout_centerVertical="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSetDefault"
-                    style="@style/Widget.Material3.Button.TonalButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="4dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:minHeight="0dp"
-                    android:paddingHorizontal="12dp"
-                    android:text="Set Default"
-                    android:textSize="11sp"
-                    android:visibility="gone" />
-
-                <ImageButton
-                    android:id="@+id/btnAppSettings"
-                    android:layout_width="42dp"
-                    android:layout_height="42dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Settings"
-                    android:src="@android:drawable/ic_menu_preferences"
-                    app:tint="?attr/colorOnSurface" />
-            </LinearLayout>
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="New Message"
+                android:src="@android:drawable/ic_menu_edit"
+                app:tint="#007AFF" />
         </RelativeLayout>
 
-        <!-- Search Pill -->
+        <!-- iOS Large Bold Title -->
+        <TextView
+            android:id="@+id/tvLargeTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="16dp"
+            android:paddingBottom="6dp"
+            android:text="Messages"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="32sp"
+            android:textStyle="bold" />
+
+        <!-- iOS Rounded Search Field -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
-            android:layout_height="44dp"
+            android:layout_height="38dp"
             android:layout_marginHorizontal="16dp"
             android:layout_marginBottom="8dp"
             app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-            app:cardCornerRadius="22dp"
+            app:cardCornerRadius="10dp"
             app:cardElevation="0dp"
             app:strokeWidth="0dp">
 
@@ -78,11 +80,11 @@
                 android:layout_height="match_parent"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="14dp">
+                android:paddingHorizontal="10dp">
 
                 <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
                     android:src="@android:drawable/ic_menu_search"
                     app:tint="?attr/colorOnSurfaceVariant" />
 
@@ -90,20 +92,20 @@
                     android:id="@+id/etSearch"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
-                    android:layout_marginStart="10dp"
+                    android:layout_marginStart="8dp"
                     android:layout_weight="1"
                     android:background="@android:color/transparent"
-                    android:hint="Search chats, numbers, banks..."
+                    android:hint="Search"
                     android:imeOptions="actionSearch"
                     android:inputType="text"
                     android:maxLines="1"
                     android:textColor="?attr/colorOnSurface"
                     android:textColorHint="?attr/colorOnSurfaceVariant"
-                    android:textSize="14sp" />
+                    android:textSize="15sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Finance Summary Strip (Shown on Banking Tab) -->
+        <!-- Banking Summary Card (Visible on Banking Tab) -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardFinanceSummary"
             android:layout_width="match_parent"
@@ -112,16 +114,16 @@
             android:layout_marginBottom="8dp"
             android:visibility="gone"
             app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-            app:cardCornerRadius="16dp"
+            app:cardCornerRadius="12dp"
             app:cardElevation="0dp"
             app:strokeColor="?attr/colorOutlineVariant"
-            app:strokeWidth="1dp">
+            app:strokeWidth="0.5dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:paddingHorizontal="16dp"
+                android:paddingHorizontal="14dp"
                 android:paddingVertical="10dp"
                 android:weightSum="2">
 
@@ -134,7 +136,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="TOTAL BANK IN (+)"
+                        android:text="BANK IN (+)"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="10sp"
                         android:textStyle="bold" />
@@ -144,7 +146,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Rs. 0.00"
-                        android:textColor="#16A34A"
+                        android:textColor="#34C759"
                         android:textSize="15sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -158,7 +160,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="TOTAL BANK OUT (-)"
+                        android:text="BANK OUT (-)"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="10sp"
                         android:textStyle="bold" />
@@ -168,21 +170,21 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Rs. 0.00"
-                        android:textColor="#DC2626"
+                        android:textColor="#FF3B30"
                         android:textSize="15sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Filter Pills -->
+        <!-- iOS Filter Pills -->
         <HorizontalScrollView
             android:id="@+id/scrollFilterPills"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:clipToPadding="false"
             android:paddingHorizontal="16dp"
-            android:paddingBottom="8dp"
+            android:paddingBottom="6dp"
             android:scrollbars="none">
 
             <com.google.android.material.chip.ChipGroup
@@ -198,14 +200,14 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checked="true"
-                    android:text="All" />
+                    android:text="All Messages" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPersonal"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Personal" />
+                    android:text="Known Senders" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipOtp"
@@ -219,16 +221,21 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Promo" />
+                    android:text="Promotions" />
             </com.google.android.material.chip.ChipGroup>
         </HorizontalScrollView>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0.5dp"
+            android:background="?attr/colorOutlineVariant" />
     </com.google.android.material.appbar.AppBarLayout>
 
     <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
         android:id="@+id/swipeRefresh"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginBottom="68dp"
+        android:layout_marginBottom="62dp"
         app:layout_behavior="@string/appbar_scrolling_view_behavior">
 
         <androidx.recyclerview.widget.RecyclerView
@@ -236,26 +243,19 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
-            android:paddingBottom="84dp" />
+            android:paddingBottom="24dp" />
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
-        android:id="@+id/fabAction"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|end"
-        android:layout_marginEnd="18dp"
-        android:layout_marginBottom="86dp"
-        android:backgroundTint="#00A884"
-        android:src="@android:drawable/ic_dialog_email"
-        app:tint="@android:color/white" />
-
+    <!-- iOS Translucent Bottom Tab Bar -->
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
-        android:layout_height="68dp"
+        android:layout_height="62dp"
         android:layout_gravity="bottom"
         android:background="?attr/colorSurfaceContainer"
+        app:itemActiveIndicatorStyle="@null"
+        app:itemIconTint="#007AFF"
+        app:itemTextColor="#007AFF"
         app:labelVisibilityMode="labeled" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>
