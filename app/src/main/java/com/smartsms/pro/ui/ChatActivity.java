@@ -23,6 +23,8 @@ import android.telephony.SubscriptionManager;
 import android.text.InputType;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.RelativeLayout;
@@ -63,6 +65,8 @@ public class ChatActivity extends AppCompatActivity {
     private TextView tvChatTitle, tvChatAvatar, tvSelectedCount, btnSendSms, btnIosPlusMenu;
     private RelativeLayout layoutNormalHeader;
     private LinearLayout layoutSelectionHeader, layoutRecipientRow;
+    private FrameLayout layoutChatBackdrop;
+    private ImageView ivChatWallpaper;
     private ChipGroup chipGroupReplies;
     private RecyclerView rvMessages;
     private ChatAdapter chatAdapter;
@@ -99,6 +103,23 @@ public class ChatActivity extends AppCompatActivity {
                 }
             });
 
+    // Gallery Wallpaper Picker (No extra storage permission needed)
+    private final ActivityResultLauncher<String[]> wallpaperPickerLauncher =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri != null) {
+                    try {
+                        getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    } catch (Exception ignored) {}
+                    SharedPreferences prefs = getSharedPreferences("smartsms_prefs", MODE_PRIVATE);
+                    prefs.edit()
+                            .putString("chat_bg_type", "image")
+                            .putString("chat_bg_value", uri.toString())
+                            .apply();
+                    applyChatWallpaper();
+                    Toast.makeText(this, "Chat background updated", Toast.LENGTH_SHORT).show();
+                }
+            });
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -107,6 +128,8 @@ public class ChatActivity extends AppCompatActivity {
         layoutNormalHeader = findViewById(R.id.layoutNormalHeader);
         layoutSelectionHeader = findViewById(R.id.layoutSelectionHeader);
         layoutRecipientRow = findViewById(R.id.layoutRecipientRow);
+        layoutChatBackdrop = findViewById(R.id.layoutChatBackdrop);
+        ivChatWallpaper = findViewById(R.id.ivChatWallpaper);
         tvSelectedCount = findViewById(R.id.tvSelectedCount);
         tvChatTitle = findViewById(R.id.tvChatTitle);
         tvChatAvatar = findViewById(R.id.tvChatAvatar);
@@ -125,7 +148,8 @@ public class ChatActivity extends AppCompatActivity {
             targetAddress = getIntent().getData().getSchemeSpecificPart();
         }
 
-        // Smooth System Nav Back & Gesture Handler
+        applyChatWallpaper();
+
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -169,12 +193,15 @@ public class ChatActivity extends AppCompatActivity {
 
         findViewById(R.id.layoutCenterContact).setOnClickListener(v -> {
             PopupMenu popup = new PopupMenu(this, v);
+            popup.getMenu().add("Change Chat Background");
             popup.getMenu().add("Save Latest SMS to User ID (Web)");
             popup.getMenu().add("Copy Number (" + (targetAddress != null ? targetAddress : "") + ")");
             popup.getMenu().add("Call");
             popup.setOnMenuItemClickListener(item -> {
                 String title = item.getTitle().toString();
-                if (title.startsWith("Save Latest") && !smsList.isEmpty()) {
+                if ("Change Chat Background".equals(title)) {
+                    showWallpaperChooserDialog();
+                } else if (title.startsWith("Save Latest") && !smsList.isEmpty()) {
                     chatAdapter.getSelectedIds().add(smsList.get(smsList.size() - 1).id);
                     promptUsernameAndBackup();
                 } else if (title.startsWith("Copy Number") && targetAddress != null) {
@@ -193,12 +220,15 @@ public class ChatActivity extends AppCompatActivity {
 
         btnIosPlusMenu.setOnClickListener(v -> {
             PopupMenu popup = new PopupMenu(this, v);
+            popup.getMenu().add("Change Chat Background");
             popup.getMenu().add("Switch SIM Card");
             popup.getMenu().add("Pick Contact from Phonebook");
             popup.getMenu().add("Save Payment SMS to User ID");
             popup.setOnMenuItemClickListener(item -> {
                 String t = item.getTitle().toString();
-                if ("Switch SIM Card".equals(t)) {
+                if ("Change Chat Background".equals(t)) {
+                    showWallpaperChooserDialog();
+                } else if ("Switch SIM Card".equals(t)) {
                     if (activeSims.size() > 1) {
                         currentSimIndex = (currentSimIndex + 1) % activeSims.size();
                         updateSimButtonLabel();
@@ -262,6 +292,83 @@ public class ChatActivity extends AppCompatActivity {
             loadChatHistory();
         }
         setupSmartReplies();
+    }
+
+    public void showWallpaperChooserDialog() {
+        String[] options = {
+                "Default (System Theme)",
+                "Choose Photo from Gallery...",
+                "Midnight OLED Black (#000000)",
+                "Deep Navy Night (#0B1426)",
+                "Soft iOS Sky (#EAF4FF)",
+                "Mint Breeze (#ECFDF5)",
+                "Warm Sand (#FDF8F2)"
+        };
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Chat Background")
+                .setItems(options, (dialog, which) -> {
+                    SharedPreferences prefs = getSharedPreferences("smartsms_prefs", MODE_PRIVATE);
+                    switch (which) {
+                        case 0:
+                            prefs.edit().putString("chat_bg_type", "default").remove("chat_bg_value").apply();
+                            applyChatWallpaper();
+                            break;
+                        case 1:
+                            wallpaperPickerLauncher.launch(new String[]{"image/*"});
+                            break;
+                        case 2:
+                            savePresetColor(prefs, "#000000");
+                            break;
+                        case 3:
+                            savePresetColor(prefs, "#0B1426");
+                            break;
+                        case 4:
+                            savePresetColor(prefs, "#EAF4FF");
+                            break;
+                        case 5:
+                            savePresetColor(prefs, "#ECFDF5");
+                            break;
+                        case 6:
+                            savePresetColor(prefs, "#FDF8F2");
+                            break;
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void savePresetColor(SharedPreferences prefs, String hex) {
+        prefs.edit()
+                .putString("chat_bg_type", "color")
+                .putString("chat_bg_value", hex)
+                .apply();
+        applyChatWallpaper();
+        Toast.makeText(this, "Background updated", Toast.LENGTH_SHORT).show();
+    }
+
+    private void applyChatWallpaper() {
+        SharedPreferences prefs = getSharedPreferences("smartsms_prefs", MODE_PRIVATE);
+        String type = prefs.getString("chat_bg_type", "default");
+        String val  = prefs.getString("chat_bg_value", "");
+
+        if ("image".equals(type) && !val.isEmpty()) {
+            try {
+                ivChatWallpaper.setVisibility(View.VISIBLE);
+                ivChatWallpaper.setImageURI(Uri.parse(val));
+                layoutChatBackdrop.setBackgroundColor(Color.TRANSPARENT);
+            } catch (Exception e) {
+                ivChatWallpaper.setVisibility(View.GONE);
+            }
+        } else if ("color".equals(type) && !val.isEmpty()) {
+            ivChatWallpaper.setVisibility(View.GONE);
+            try {
+                layoutChatBackdrop.setBackgroundColor(Color.parseColor(val));
+            } catch (Exception ignored) {}
+        } else {
+            ivChatWallpaper.setVisibility(View.GONE);
+            layoutChatBackdrop.setBackgroundColor(Color.TRANSPARENT);
+        }
     }
 
     private void navigateBackSmoothly() {
