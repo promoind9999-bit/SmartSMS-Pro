@@ -1,8 +1,8 @@
 <resources>
     <style name="Theme.SmartSMSPro" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">#0B57D0</item>
-        <item name="colorPrimaryContainer">#D3E3FD</item>
-        <item name="colorOnPrimaryContainer">#041E49</item>
+        <item name="colorPrimary">#007AFF</item>
+        <item name="colorPrimaryContainer">#D6E8FF</item>
+        <item name="colorOnPrimaryContainer">#001D36</item>
         <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
     </style>
 </resources>
