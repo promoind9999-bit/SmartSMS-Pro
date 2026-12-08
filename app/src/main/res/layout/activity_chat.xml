@@ -26,7 +26,6 @@
             android:textColor="#007AFF"
             android:textSize="17sp" />
 
-        <!-- Center Contact Avatar & Name -->
         <LinearLayout
             android:id="@+id/layoutCenterContact"
             android:layout_width="wrap_content"
@@ -69,7 +68,7 @@
             app:tint="#007AFF" />
     </RelativeLayout>
 
-    <!-- Multi-Select Bar (for Web Payment Save / Copy) -->
+    <!-- Multi-Select Bar -->
     <LinearLayout
         android:id="@+id/layoutSelectionHeader"
         android:layout_width="match_parent"
@@ -119,18 +118,48 @@
         android:layout_height="0.5dp"
         android:background="?attr/colorOutlineVariant" />
 
-    <EditText
-        android:id="@+id/etRecipient"
+    <!-- New Message Recipient Row with Phonebook Picker Button -->
+    <LinearLayout
+        android:id="@+id/layoutRecipientRow"
         android:layout_width="match_parent"
-        android:layout_height="46dp"
+        android:layout_height="48dp"
         android:background="?attr/colorSurfaceContainerLow"
-        android:hint="To: Phone Number"
-        android:inputType="phone"
-        android:paddingHorizontal="16dp"
-        android:textColor="?attr/colorOnSurface"
-        android:textColorHint="?attr/colorOnSurfaceVariant"
-        android:textSize="15sp"
-        android:visibility="gone" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingEnd="8dp"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="To:"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/etRecipient"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:background="@android:color/transparent"
+            android:hint="Number or tap + to pick contact"
+            android:inputType="phone"
+            android:textColor="?attr/colorOnSurface"
+            android:textColorHint="?attr/colorOnSurfaceVariant"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/btnPickContact"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:gravity="center"
+            android:text="+"
+            android:textColor="#007AFF"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvMessages"
@@ -157,7 +186,7 @@
             app:singleLine="true" />
     </HorizontalScrollView>
 
-    <!-- iOS Bottom Message Composer (+ Button | Pill Box with Embedded ↑ Send Arrow) -->
+    <!-- iOS Bottom Message Composer -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -167,7 +196,6 @@
         android:paddingHorizontal="10dp"
         android:paddingVertical="8dp">
 
-        <!-- iOS Plus (+) Circle Button -->
         <TextView
             android:id="@+id/btnIosPlusMenu"
             android:layout_width="34dp"
@@ -177,7 +205,6 @@
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="22sp" />
 
-        <!-- iOS Rounded Input Capsule with Embedded Up-Arrow Send -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -211,7 +238,6 @@
                     android:textColorHint="?attr/colorOnSurfaceVariant"
                     android:textSize="15sp" />
 
-                <!-- iOS Signature Up-Arrow Send Circle -->
                 <TextView
                     android:id="@+id/btnSendSms"
                     android:layout_width="30dp"
