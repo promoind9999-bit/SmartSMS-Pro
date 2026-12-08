@@ -22,6 +22,7 @@ import android.view.Menu;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -29,6 +30,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.ItemTouchHelper;
@@ -36,6 +38,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -43,6 +46,7 @@ import com.google.android.material.snackbar.Snackbar;
 import com.smartsms.pro.R;
 import com.smartsms.pro.adapter.CallLogAdapter;
 import com.smartsms.pro.adapter.ConversationAdapter;
+import com.smartsms.pro.backup.SmsBackupRestoreManager;
 import com.smartsms.pro.model.Conversation;
 import com.smartsms.pro.parser.SmartSmsEngine;
 import java.util.ArrayList;
@@ -52,6 +56,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -84,6 +89,20 @@ public class MainActivity extends AppCompatActivity {
     private final ActivityResultLauncher<Intent> defaultRoleLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> checkDefaultSmsRole());
 
+    private final ActivityResultLauncher<String[]> mainWallpaperPicker =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+                if (uri != null) {
+                    try {
+                        getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    } catch (Exception ignored) {}
+                    prefs.edit()
+                            .putString("chat_bg_type", "image")
+                            .putString("chat_bg_value", uri.toString())
+                            .apply();
+                    Toast.makeText(this, "✅ Chat wallpaper saved!", Toast.LENGTH_SHORT).show();
+                }
+            });
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -103,7 +122,6 @@ public class MainActivity extends AppCompatActivity {
         ChipGroup chipGroupFilters = findViewById(R.id.chipGroupFilters);
         bottomNav = findViewById(R.id.bottomNav);
 
-        // Smooth System Back Handling on Main Screen
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -210,8 +228,30 @@ public class MainActivity extends AppCompatActivity {
         container.setPadding(48, 24, 48, 16);
         scrollView.addView(container);
 
+        // Full SMS Backup & Restore Section
+        TextView lblVault = new TextView(this);
+        lblVault.setText("☁️ Full SMS Backup & Restore (50,000+ SMS Safe)");
+        lblVault.setTextSize(13f);
+        lblVault.setTextColor(Color.parseColor("#007AFF"));
+        container.addView(lblVault);
+
+        MaterialButton btnFullBackup = new MaterialButton(this);
+        btnFullBackup.setText("Backup All SMS to Web");
+        btnFullBackup.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#007AFF")));
+        container.addView(btnFullBackup);
+
+        MaterialButton btnFullRestore = new MaterialButton(this);
+        btnFullRestore.setText("Restore All SMS from Web");
+        btnFullRestore.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#34C759")));
+        container.addView(btnFullRestore);
+
+        MaterialButton btnWallpaper = new MaterialButton(this);
+        btnWallpaper.setText("Change Chat Background / Wallpaper");
+        btnWallpaper.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#5856D6")));
+        container.addView(btnWallpaper);
+
         TextView lblUrl = new TextView(this);
-        lblUrl.setText("Web Backup / Payment API URL:");
+        lblUrl.setText("\nWeb Backup / Payment API URL:");
         lblUrl.setTextSize(12f);
         container.addView(lblUrl);
 
@@ -244,7 +284,7 @@ public class MainActivity extends AppCompatActivity {
         tvLog.setPadding(0, 8, 0, 0);
         container.addView(tvLog);
 
-        new MaterialAlertDialogBuilder(this)
+        AlertDialog settingsDialog = new MaterialAlertDialogBuilder(this)
                 .setTitle("Settings")
                 .setView(scrollView)
                 .setPositiveButton("Save", (dialog, which) -> {
@@ -270,8 +310,134 @@ public class MainActivity extends AppCompatActivity {
                     String fullDashUrl = urlToOpen + (urlToOpen.contains("?") ? "&" : "?") + "key=" + Uri.encode(keyToUse);
                     startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fullDashUrl)));
                 })
+                .setNegativeButton("Close", null)
+                .create();
+
+        btnFullBackup.setOnClickListener(v -> {
+            settingsDialog.dismiss();
+            runBatchOperationWithDialog(true);
+        });
+
+        btnFullRestore.setOnClickListener(v -> {
+            settingsDialog.dismiss();
+            runBatchOperationWithDialog(false);
+        });
+
+        btnWallpaper.setOnClickListener(v -> {
+            settingsDialog.dismiss();
+            showGlobalWallpaperPicker();
+        });
+
+        settingsDialog.show();
+    }
+
+    private void showGlobalWallpaperPicker() {
+        String[] options = {
+                "Default (System Theme)",
+                "Choose Photo from Gallery...",
+                "Midnight OLED Black (#000000)",
+                "Deep Navy Night (#0B1426)",
+                "Soft iOS Sky (#EAF4FF)",
+                "Mint Breeze (#ECFDF5)",
+                "Warm Sand (#FDF8F2)"
+        };
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Chat Background")
+                .setItems(options, (dialog, which) -> {
+                    switch (which) {
+                        case 0:
+                            prefs.edit().putString("chat_bg_type", "default").remove("chat_bg_value").apply();
+                            Toast.makeText(this, "Reset to default background", Toast.LENGTH_SHORT).show();
+                            break;
+                        case 1:
+                            mainWallpaperPicker.launch(new String[]{"image/*"});
+                            break;
+                        case 2:
+                            saveBgColor("#000000");
+                            break;
+                        case 3:
+                            saveBgColor("#0B1426");
+                            break;
+                        case 4:
+                            saveBgColor("#EAF4FF");
+                            break;
+                        case 5:
+                            saveBgColor("#ECFDF5");
+                            break;
+                        case 6:
+                            saveBgColor("#FDF8F2");
+                            break;
+                    }
+                })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private void saveBgColor(String hex) {
+        prefs.edit().putString("chat_bg_type", "color").putString("chat_bg_value", hex).apply();
+        Toast.makeText(this, "Chat background updated!", Toast.LENGTH_SHORT).show();
+    }
+
+    private void runBatchOperationWithDialog(boolean isBackup) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(52, 36, 52, 24);
+
+        TextView tvStatus = new TextView(this);
+        tvStatus.setText(isBackup ? "Starting full backup..." : "Starting safe restore...");
+        tvStatus.setTextSize(14f);
+        box.addView(tvStatus);
+
+        ProgressBar progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(100);
+        progressBar.setProgress(0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = 28;
+        progressBar.setLayoutParams(lp);
+        box.addView(progressBar);
+
+        AtomicBoolean cancelFlag = new AtomicBoolean(false);
+
+        AlertDialog progressDialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(isBackup ? "Backing Up All SMS" : "Restoring All SMS")
+                .setView(box)
+                .setCancelable(false)
+                .setNegativeButton("Stop / Cancel", (d, w) -> cancelFlag.set(true))
+                .create();
+
+        progressDialog.show();
+
+        SmsBackupRestoreManager.ProgressCallback callback = new SmsBackupRestoreManager.ProgressCallback() {
+            @Override
+            public void onProgress(int current, int total, String status) {
+                tvStatus.setText(status);
+                if (total > 0) {
+                    int pct = (int) ((current * 100L) / total);
+                    progressBar.setProgress(pct);
+                }
+            }
+
+            @Override
+            public void onComplete(boolean success, String summary) {
+                progressDialog.dismiss();
+                if (!isBackup && success) {
+                    loadSmsThreads();
+                }
+                new MaterialAlertDialogBuilder(MainActivity.this)
+                        .setTitle(success ? "Completed" : "Notice")
+                        .setMessage(summary)
+                        .setPositiveButton("OK", null)
+                        .show();
+            }
+        };
+
+        if (isBackup) {
+            SmsBackupRestoreManager.startFullBackup(this, cancelFlag, callback);
+        } else {
+            SmsBackupRestoreManager.startFullRestore(this, cancelFlag, callback);
+        }
     }
 
     private void setupSwipeGestures() {
