@@ -58,6 +58,10 @@
         </receiver>
 
         <receiver
+            android:name=".receiver.NotificationActionReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".receiver.MmsPushReceiver"
             android:exported="true"
             android:permission="android.permission.BROADCAST_WAP_PUSH">
