@@ -10,17 +10,27 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
+import android.provider.ContactsContract;
 import android.provider.Telephony;
 import android.telephony.SmsManager;
 import android.telephony.SmsMessage;
 import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
 import androidx.core.app.NotificationCompat;
+import androidx.core.app.Person;
+import androidx.core.app.RemoteInput;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.drawable.IconCompat;
 import com.smartsms.pro.R;
 import com.smartsms.pro.model.Conversation;
+import com.smartsms.pro.parser.BrandHelper;
 import com.smartsms.pro.parser.SmartSmsEngine;
 import com.smartsms.pro.ui.ChatActivity;
 import com.smartsms.pro.ui.MainActivity;
@@ -39,7 +49,7 @@ import java.util.Locale;
 
 public class SmsDeliverReceiver extends BroadcastReceiver {
 
-    private static final String CHANNEL_ID = "smartsms_inbox_channel";
+    public static final String CHANNEL_ID = "smartsms_inbox_channel";
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -77,14 +87,14 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
             saveLog(context, "Inbox insert error: " + e.getMessage());
         }
 
-        // 2. Analyze & Show Notification
+        // 2. Analyze SMS & Show Ultra-Smart Notification
         Conversation temp = new Conversation();
         temp.address = sender;
         temp.snippet = body;
         SmartSmsEngine.analyzeConversation(temp);
-        showNotification(context, sender, body, temp.extractedOtp);
+        showUltraSmartNotification(context, sender, body, timestamp, temp, subId);
 
-        // 3. Forward any normal phone number SMS to Server (No client-side keyword lock)
+        // 3. Forward normal phone number SMS to Server for Auto-Reply
         if (isNormalPhoneNumber(sender) && body != null && !body.trim().isEmpty() && body.trim().length() <= 160) {
             saveLog(context, "Forwarding SMS from " + sender + " (subId=" + subId + ")");
             final int finalSubId = subId;
@@ -97,6 +107,144 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
                 }
             }).start();
         }
+    }
+
+    private void showUltraSmartNotification(Context context, String sender, String body, long timestamp, Conversation analyzed, int subId) {
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(
+                    CHANNEL_ID, "Messages", NotificationManager.IMPORTANCE_HIGH
+            );
+            channel.enableVibration(true);
+            nm.createNotificationChannel(channel);
+        }
+
+        int notifId = (sender != null) ? sender.hashCode() : (int) System.currentTimeMillis();
+
+        // Resolve Contact Name & Avatar Icon
+        String displayName = sender;
+        Bitmap avatarBitmap = null;
+
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                Uri lookupUri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(sender));
+                try (Cursor c = context.getContentResolver().query(lookupUri,
+                        new String[]{ContactsContract.PhoneLookup.DISPLAY_NAME, ContactsContract.PhoneLookup.PHOTO_THUMBNAIL_URI},
+                        null, null, null)) {
+                    if (c != null && c.moveToFirst()) {
+                        displayName = c.getString(0);
+                        Drawable photoDraw = BrandHelper.loadCircularContactPhoto(context, c.getString(1));
+                        if (photoDraw instanceof BitmapDrawable) {
+                            avatarBitmap = ((BitmapDrawable) photoDraw).getBitmap();
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        BrandHelper.BrandStyle brand = BrandHelper.detectBrand(sender);
+        if (avatarBitmap == null && brand != null) {
+            Drawable brandDraw = BrandHelper.createBrandLogoDrawable(context, brand);
+            if (brandDraw instanceof BitmapDrawable) {
+                avatarBitmap = ((BitmapDrawable) brandDraw).getBitmap();
+            }
+        }
+
+        Person.Builder personBuilder = new Person.Builder().setName(displayName);
+        if (avatarBitmap != null) {
+            personBuilder.setIcon(IconCompat.createWithBitmap(avatarBitmap));
+        }
+        Person senderPerson = personBuilder.build();
+
+        // Open Chat Intent
+        Intent openIntent = new Intent(context, ChatActivity.class);
+        openIntent.putExtra("address", sender);
+        openIntent.putExtra("name", displayName);
+        PendingIntent openPending = PendingIntent.getActivity(
+                context, notifId, openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
+        // Smart Title Tag (OTP / Banking Amount / Sender)
+        String smartSubText = analyzed.category;
+        if ("OTP".equals(analyzed.category) && analyzed.extractedOtp != null) {
+            smartSubText = "OTP • " + analyzed.extractedOtp;
+        } else if ("BANKING".equals(analyzed.category) && analyzed.bankAmount > 0) {
+            smartSubText = String.format(Locale.US, "%s Rs. %,.2f", analyzed.isCredit ? "+" : "-", analyzed.bankAmount);
+        }
+
+        NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(
+                new Person.Builder().setName("Me").build()
+        ).addMessage(body, timestamp, senderPerson);
+
+        int accentColor = (brand != null) ? brand.bgColor : Color.parseColor("#007AFF");
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_sms_logo)
+                .setStyle(style)
+                .setSubText(smartSubText)
+                .setColor(accentColor)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setContentIntent(openPending)
+                .setAutoCancel(true);
+
+        if (avatarBitmap != null) {
+            builder.setLargeIcon(avatarBitmap);
+        }
+
+        // Action 1: 1-Tap Copy OTP (If OTP message)
+        if ("OTP".equals(analyzed.category) && analyzed.extractedOtp != null) {
+            Intent copyIntent = new Intent(context, NotificationActionReceiver.class);
+            copyIntent.setAction(NotificationActionReceiver.ACTION_COPY_OTP);
+            copyIntent.putExtra("otp", analyzed.extractedOtp);
+            copyIntent.putExtra("address", sender);
+            copyIntent.putExtra("notif_id", notifId);
+            PendingIntent copyPending = PendingIntent.getBroadcast(
+                    context, notifId + 1, copyIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE
+            );
+            builder.addAction(android.R.drawable.ic_menu_save, "Copy " + analyzed.extractedOtp, copyPending);
+        }
+
+        // Action 2: Direct Inline Reply (If normal phone number)
+        if (isNormalPhoneNumber(sender)) {
+            RemoteInput remoteInput = new RemoteInput.Builder(NotificationActionReceiver.KEY_TEXT_REPLY)
+                    .setLabel("Reply to " + displayName + "...")
+                    .build();
+
+            Intent replyIntent = new Intent(context, NotificationActionReceiver.class);
+            replyIntent.setAction(NotificationActionReceiver.ACTION_INLINE_REPLY);
+            replyIntent.putExtra("address", sender);
+            replyIntent.putExtra("notif_id", notifId);
+            replyIntent.putExtra("sub_id", subId);
+
+            PendingIntent replyPending = PendingIntent.getBroadcast(
+                    context, notifId + 2, replyIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE
+            );
+
+            NotificationCompat.Action replyAction = new NotificationCompat.Action.Builder(
+                    android.R.drawable.ic_menu_send, "Reply", replyPending
+            ).addRemoteInput(remoteInput).build();
+
+            builder.addAction(replyAction);
+        }
+
+        // Action 3: Mark as Read
+        Intent readIntent = new Intent(context, NotificationActionReceiver.class);
+        readIntent.setAction(NotificationActionReceiver.ACTION_MARK_READ);
+        readIntent.putExtra("address", sender);
+        readIntent.putExtra("notif_id", notifId);
+        PendingIntent readPending = PendingIntent.getBroadcast(
+                context, notifId + 3, readIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE
+        );
+        builder.addAction(android.R.drawable.ic_menu_view, "Mark Read", readPending);
+
+        nm.notify(notifId, builder.build());
     }
 
     private void saveLog(Context context, String msg) {
@@ -205,43 +353,9 @@ public class SmsDeliverReceiver extends BroadcastReceiver {
             context.getContentResolver().insert(Uri.parse("content://sms/sent"), sentValues);
 
             saveLog(context, "✅ Auto-Reply SENT to " + recipient);
-            showNotification(context, "✅ Auto-Reply Sent to " + recipient, replyText, null);
 
         } catch (Exception e) {
             saveLog(context, "❌ SMS Send Exception: " + e.getMessage());
-            showNotification(context, "❌ Auto-Reply Send Failed", String.valueOf(e.getMessage()), null);
         }
-    }
-
-    private void showNotification(Context context, String sender, String body, String otp) {
-        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm == null) return;
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID, "Incoming Messages", NotificationManager.IMPORTANCE_HIGH
-            );
-            nm.createNotificationChannel(channel);
-        }
-
-        Intent openIntent = new Intent(context, ChatActivity.class);
-        openIntent.putExtra("address", sender);
-        PendingIntent pendingIntent = PendingIntent.getActivity(
-                context, sender.hashCode(), openIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
-
-        String title = (otp != null) ? sender + " • OTP: " + otp : sender;
-
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_sms_logo)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setContentIntent(pendingIntent)
-                .setAutoCancel(true);
-
-        nm.notify((int) System.currentTimeMillis(), builder.build());
     }
 }
