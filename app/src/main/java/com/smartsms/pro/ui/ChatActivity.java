@@ -1,6 +1,7 @@
 package com.smartsms.pro.ui;
 
 import android.Manifest;
+import android.app.NotificationManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentValues;
@@ -13,6 +14,7 @@ import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.ContactsContract;
 import android.provider.Telephony;
 import android.telephony.SmsManager;
 import android.telephony.SubscriptionInfo;
@@ -20,11 +22,13 @@ import android.telephony.SubscriptionManager;
 import android.text.InputType;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.RelativeLayout;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -56,7 +60,7 @@ public class ChatActivity extends AppCompatActivity {
     private EditText etRecipient, etMessageInput;
     private TextView tvChatTitle, tvChatAvatar, tvSelectedCount, btnSendSms, btnIosPlusMenu;
     private RelativeLayout layoutNormalHeader;
-    private LinearLayout layoutSelectionHeader;
+    private LinearLayout layoutSelectionHeader, layoutRecipientRow;
     private ChipGroup chipGroupReplies;
     private RecyclerView rvMessages;
     private ChatAdapter chatAdapter;
@@ -65,6 +69,35 @@ public class ChatActivity extends AppCompatActivity {
     private List<SubscriptionInfo> activeSims = new ArrayList<>();
     private int currentSimIndex = 0;
 
+    // Phonebook Contact Picker Launcher
+    private final ActivityResultLauncher<Intent> contactPickerLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null && result.getData().getData() != null) {
+                    Uri contactUri = result.getData().getData();
+                    String[] projection = {
+                            ContactsContract.CommonDataKinds.Phone.NUMBER,
+                            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
+                    };
+                    try (Cursor cursor = getContentResolver().query(contactUri, projection, null, null, null)) {
+                        if (cursor != null && cursor.moveToFirst()) {
+                            String number = cursor.getString(0);
+                            String name = cursor.getString(1);
+                            if (number != null) {
+                                String cleanNumber = number.replaceAll("[\\s\\-()]", "");
+                                etRecipient.setText(cleanNumber);
+                                targetAddress = cleanNumber;
+                                displayName = (name != null && !name.isEmpty()) ? name : cleanNumber;
+                                tvChatTitle.setText(displayName + " ›");
+                                tvChatAvatar.setText(displayName.substring(0, 1).toUpperCase());
+                                loadChatHistory();
+                            }
+                        }
+                    } catch (Exception e) {
+                        Toast.makeText(this, "Could not read contact", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -72,6 +105,7 @@ public class ChatActivity extends AppCompatActivity {
 
         layoutNormalHeader = findViewById(R.id.layoutNormalHeader);
         layoutSelectionHeader = findViewById(R.id.layoutSelectionHeader);
+        layoutRecipientRow = findViewById(R.id.layoutRecipientRow);
         tvSelectedCount = findViewById(R.id.tvSelectedCount);
         tvChatTitle = findViewById(R.id.tvChatTitle);
         tvChatAvatar = findViewById(R.id.tvChatAvatar);
@@ -98,22 +132,30 @@ public class ChatActivity extends AppCompatActivity {
 
         GradientDrawable sendBg = new GradientDrawable();
         sendBg.setShape(GradientDrawable.OVAL);
-        sendBg.setColor(Color.parseColor("#34C759")); // iOS SMS Green
+        sendBg.setColor(Color.parseColor("#34C759"));
         btnSendSms.setBackground(sendBg);
 
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
 
+        // Phonebook (+) Button Click
+        findViewById(R.id.btnPickContact).setOnClickListener(v -> {
+            Intent pickIntent = new Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI);
+            contactPickerLauncher.launch(pickIntent);
+        });
+
         findViewById(R.id.btnCallContact).setOnClickListener(v -> {
-            if (targetAddress != null && !targetAddress.isEmpty()) {
+            String num = (layoutRecipientRow.getVisibility() == View.VISIBLE)
+                    ? etRecipient.getText().toString().trim()
+                    : targetAddress;
+            if (num != null && !num.isEmpty()) {
                 try {
-                    startActivity(new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + targetAddress)));
+                    startActivity(new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + num)));
                 } catch (SecurityException e) {
-                    startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + targetAddress)));
+                    startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + num)));
                 }
             }
         });
 
-        // Tapping Center Contact Header opens iOS Contact Options
         findViewById(R.id.layoutCenterContact).setOnClickListener(v -> {
             PopupMenu popup = new PopupMenu(this, v);
             popup.getMenu().add("Save Latest SMS to User ID (Web)");
@@ -138,19 +180,23 @@ public class ChatActivity extends AppCompatActivity {
             popup.show();
         });
 
-        // iOS Plus (+) Menu: Switch SIM / Save Payment to Web
         btnIosPlusMenu.setOnClickListener(v -> {
             PopupMenu popup = new PopupMenu(this, v);
             popup.getMenu().add("Switch SIM Card");
+            popup.getMenu().add("Pick Contact from Phonebook");
             popup.getMenu().add("Save Payment SMS to User ID");
             popup.setOnMenuItemClickListener(item -> {
-                if ("Switch SIM Card".equals(item.getTitle())) {
+                String t = item.getTitle().toString();
+                if ("Switch SIM Card".equals(t)) {
                     if (activeSims.size() > 1) {
                         currentSimIndex = (currentSimIndex + 1) % activeSims.size();
                         updateSimButtonLabel();
                     } else {
                         Toast.makeText(this, "Single SIM active", Toast.LENGTH_SHORT).show();
                     }
+                } else if ("Pick Contact from Phonebook".equals(t)) {
+                    Intent pickIntent = new Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI);
+                    contactPickerLauncher.launch(pickIntent);
                 } else if (!smsList.isEmpty()) {
                     chatAdapter.getSelectedIds().add(smsList.get(smsList.size() - 1).id);
                     promptUsernameAndBackup();
@@ -173,12 +219,12 @@ public class ChatActivity extends AppCompatActivity {
         if (isNewChat || targetAddress == null || targetAddress.isEmpty()) {
             tvChatTitle.setText("New Message");
             tvChatAvatar.setText("+");
-            etRecipient.setVisibility(View.VISIBLE);
+            layoutRecipientRow.setVisibility(View.VISIBLE);
         } else {
             String title = displayName != null ? displayName : targetAddress;
             tvChatTitle.setText(title + " ›");
             tvChatAvatar.setText(title.substring(0, 1).toUpperCase());
-            etRecipient.setVisibility(View.GONE);
+            layoutRecipientRow.setVisibility(View.GONE);
         }
 
         LinearLayoutManager lm = new LinearLayoutManager(this);
@@ -201,9 +247,34 @@ public class ChatActivity extends AppCompatActivity {
         btnSendSms.setOnClickListener(v -> sendMessage());
 
         if (targetAddress != null && !targetAddress.isEmpty()) {
+            markThreadAsRead(targetAddress);
             loadChatHistory();
         }
         setupSmartReplies();
+    }
+
+    // Mark all unread messages from this sender as READ (Clears Blue Dot & Bold in Inbox)
+    private void markThreadAsRead(String address) {
+        if (address == null || address.isEmpty()) return;
+        try {
+            ContentValues cv = new ContentValues();
+            cv.put(Telephony.Sms.READ, 1);
+            cv.put(Telephony.Sms.SEEN, 1);
+            getContentResolver().update(
+                    Uri.parse("content://sms/inbox"),
+                    cv,
+                    "address = ? AND read = 0",
+                    new String[]{address}
+            );
+
+            // Dismiss active notification for this sender
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.cancel(address.hashCode());
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 
     private String redactAvailableBalance(String rawSms) {
@@ -390,7 +461,7 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void sendMessage() {
-        String recipient = etRecipient.getVisibility() == View.VISIBLE
+        String recipient = layoutRecipientRow.getVisibility() == View.VISIBLE
                 ? etRecipient.getText().toString().trim()
                 : targetAddress;
         String text = etMessageInput.getText().toString().trim();
@@ -422,8 +493,9 @@ public class ChatActivity extends AppCompatActivity {
             getContentResolver().insert(Uri.parse("content://sms/sent"), values);
 
             targetAddress = recipient;
-            tvChatTitle.setText(recipient + " ›");
-            etRecipient.setVisibility(View.GONE);
+            String title = (displayName != null && !displayName.isEmpty()) ? displayName : recipient;
+            tvChatTitle.setText(title + " ›");
+            layoutRecipientRow.setVisibility(View.GONE);
             etMessageInput.setText("");
             loadChatHistory();
 
