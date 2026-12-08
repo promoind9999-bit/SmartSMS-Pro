@@ -13,6 +13,7 @@ import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.ContactsContract;
 import android.provider.Telephony;
@@ -27,6 +28,7 @@ import android.widget.PopupMenu;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
@@ -69,7 +71,6 @@ public class ChatActivity extends AppCompatActivity {
     private List<SubscriptionInfo> activeSims = new ArrayList<>();
     private int currentSimIndex = 0;
 
-    // Phonebook Contact Picker Launcher
     private final ActivityResultLauncher<Intent> contactPickerLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (result.getResultCode() == RESULT_OK && result.getData() != null && result.getData().getData() != null) {
@@ -124,7 +125,18 @@ public class ChatActivity extends AppCompatActivity {
             targetAddress = getIntent().getData().getSchemeSpecificPart();
         }
 
-        // Style iOS Plus (+) Circle Button & Up-Arrow (↑) Green Send Circle
+        // Smooth System Nav Back & Gesture Handler
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (chatAdapter != null && !chatAdapter.getSelectedIds().isEmpty()) {
+                    chatAdapter.clearSelection();
+                } else {
+                    navigateBackSmoothly();
+                }
+            }
+        });
+
         GradientDrawable plusBg = new GradientDrawable();
         plusBg.setShape(GradientDrawable.OVAL);
         plusBg.setColor(Color.parseColor("#268E8E93"));
@@ -135,9 +147,8 @@ public class ChatActivity extends AppCompatActivity {
         sendBg.setColor(Color.parseColor("#34C759"));
         btnSendSms.setBackground(sendBg);
 
-        findViewById(R.id.btnBack).setOnClickListener(v -> finish());
+        findViewById(R.id.btnBack).setOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());
 
-        // Phonebook (+) Button Click
         findViewById(R.id.btnPickContact).setOnClickListener(v -> {
             Intent pickIntent = new Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI);
             contactPickerLauncher.launch(pickIntent);
@@ -253,7 +264,20 @@ public class ChatActivity extends AppCompatActivity {
         setupSmartReplies();
     }
 
-    // Mark all unread messages from this sender as READ (Clears Blue Dot & Bold in Inbox)
+    private void navigateBackSmoothly() {
+        if (isTaskRoot()) {
+            Intent mainIntent = new Intent(this, MainActivity.class);
+            mainIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(mainIntent);
+        }
+        finish();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.slide_in_left, android.R.anim.slide_out_right);
+        } else {
+            overridePendingTransition(android.R.anim.slide_in_left, android.R.anim.slide_out_right);
+        }
+    }
+
     private void markThreadAsRead(String address) {
         if (address == null || address.isEmpty()) return;
         try {
@@ -267,7 +291,6 @@ public class ChatActivity extends AppCompatActivity {
                     new String[]{address}
             );
 
-            // Dismiss active notification for this sender
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) {
                 nm.cancel(address.hashCode());
