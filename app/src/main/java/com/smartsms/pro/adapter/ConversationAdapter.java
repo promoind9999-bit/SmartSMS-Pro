@@ -4,6 +4,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.format.DateUtils;
@@ -56,8 +57,12 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
         h.tvSender.setText(name);
         h.ivPin.setVisibility(c.isPinned ? View.VISIBLE : View.GONE);
 
-        // iOS Signature Blue Unread Dot on the Left
-        if (c.unreadCount > 0) {
+        // Toggle Blue Dot & Bold Typography based on unreadCount
+        boolean hasUnread = c.unreadCount > 0;
+        h.tvSender.setTypeface(null, hasUnread ? Typeface.BOLD : Typeface.NORMAL);
+        h.tvSnippet.setTypeface(null, hasUnread ? Typeface.BOLD : Typeface.NORMAL);
+
+        if (hasUnread) {
             h.viewUnreadDot.setVisibility(View.VISIBLE);
             GradientDrawable dot = new GradientDrawable();
             dot.setShape(GradientDrawable.OVAL);
@@ -67,7 +72,6 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
             h.viewUnreadDot.setVisibility(View.INVISIBLE);
         }
 
-        // Contact Photo -> SL Brand Logo -> iOS Gray Gradient Initials
         Drawable contactPhoto = BrandHelper.loadCircularContactPhoto(context, c.photoUri);
         BrandHelper.BrandStyle brand = BrandHelper.detectBrand(c.address);
 
