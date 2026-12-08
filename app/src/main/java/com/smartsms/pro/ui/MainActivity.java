@@ -35,11 +35,9 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
-import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.snackbar.Snackbar;
 import com.smartsms.pro.R;
 import com.smartsms.pro.adapter.CallLogAdapter;
@@ -68,14 +66,12 @@ public class MainActivity extends AppCompatActivity {
     private CallLogAdapter callAdapter;
     private RecyclerView rvMainList;
     private SwipeRefreshLayout swipeRefresh;
-    private MaterialButton btnSetDefault;
+    private TextView btnSetDefault, tvLargeTitle, tvTotalCredit, tvTotalDebit;
     private MaterialCardView cardFinanceSummary;
     private View scrollFilterPills;
-    private FloatingActionButton fabAction;
-    private TextView tvTotalCredit, tvTotalDebit;
     private SharedPreferences prefs;
 
-    private int currentTab = 0; // 0 = Chats, 1 = Calls, 2 = Banking
+    private int currentTab = 0; // 0 = Messages, 1 = Calls, 2 = Banking
     private String selectedPill = "All";
     private String searchQuery = "";
 
@@ -95,18 +91,27 @@ public class MainActivity extends AppCompatActivity {
         rvMainList = findViewById(R.id.rvMainList);
         swipeRefresh = findViewById(R.id.swipeRefresh);
         btnSetDefault = findViewById(R.id.btnSetDefault);
+        tvLargeTitle = findViewById(R.id.tvLargeTitle);
         cardFinanceSummary = findViewById(R.id.cardFinanceSummary);
         scrollFilterPills = findViewById(R.id.scrollFilterPills);
-        fabAction = findViewById(R.id.fabAction);
         tvTotalCredit = findViewById(R.id.tvTotalCredit);
         tvTotalDebit = findViewById(R.id.tvTotalDebit);
         EditText etSearch = findViewById(R.id.etSearch);
         ChipGroup chipGroupFilters = findViewById(R.id.chipGroupFilters);
         BottomNavigationView bottomNav = findViewById(R.id.bottomNav);
 
-        findViewById(R.id.btnAppSettings).setOnClickListener(v -> showWebSettingsDialog());
+        findViewById(R.id.btnIosSettings).setOnClickListener(v -> showWebSettingsDialog());
+        findViewById(R.id.btnIosCompose).setOnClickListener(v -> {
+            if (currentTab == 1) {
+                startActivity(new Intent(Intent.ACTION_DIAL));
+            } else {
+                Intent intent = new Intent(this, ChatActivity.class);
+                intent.putExtra("is_new", true);
+                startActivity(intent);
+            }
+        });
 
-        bottomNav.getMenu().add(Menu.NONE, 0, 0, "Chats").setIcon(android.R.drawable.ic_dialog_email);
+        bottomNav.getMenu().add(Menu.NONE, 0, 0, "Messages").setIcon(android.R.drawable.ic_dialog_email);
         bottomNav.getMenu().add(Menu.NONE, 1, 1, "Calls").setIcon(android.R.drawable.ic_menu_call);
         bottomNav.getMenu().add(Menu.NONE, 2, 2, "Banking").setIcon(android.R.drawable.ic_menu_agenda);
 
@@ -141,16 +146,6 @@ public class MainActivity extends AppCompatActivity {
             return true;
         });
 
-        fabAction.setOnClickListener(v -> {
-            if (currentTab == 1) {
-                startActivity(new Intent(Intent.ACTION_DIAL));
-            } else {
-                Intent intent = new Intent(this, ChatActivity.class);
-                intent.putExtra("is_new", true);
-                startActivity(intent);
-            }
-        });
-
         btnSetDefault.setOnClickListener(v -> requestDefaultSmsRole());
 
         swipeRefresh.setOnRefreshListener(() -> {
@@ -178,7 +173,6 @@ public class MainActivity extends AppCompatActivity {
         checkPermissionsAndLoad();
     }
 
-    // Web Server Endpoint, Secret Key & Auto-Reply Debug Log Dialog
     private void showWebSettingsDialog() {
         String currentUrl = prefs.getString("backup_url", DEFAULT_BACKUP_URL);
         String currentKey = prefs.getString("backup_api_key", DEFAULT_API_KEY);
@@ -224,9 +218,9 @@ public class MainActivity extends AppCompatActivity {
         container.addView(tvLog);
 
         new MaterialAlertDialogBuilder(this)
-                .setTitle("Web Server Settings")
+                .setTitle("Settings")
                 .setView(scrollView)
-                .setPositiveButton("Save Settings", (dialog, which) -> {
+                .setPositiveButton("Save", (dialog, which) -> {
                     String newUrl = etUrl.getText().toString().trim();
                     String newKey = etKey.getText().toString().trim();
                     if (newUrl.isEmpty()) newUrl = DEFAULT_BACKUP_URL;
@@ -239,7 +233,7 @@ public class MainActivity extends AppCompatActivity {
                             .putString("backup_url", newUrl)
                             .putString("backup_api_key", newKey)
                             .apply();
-                    Toast.makeText(this, "✅ Web Settings Saved!", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Settings Saved", Toast.LENGTH_SHORT).show();
                 })
                 .setNeutralButton("Open Web Vault", (dialog, which) -> {
                     String urlToOpen = etUrl.getText().toString().trim();
@@ -253,6 +247,7 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
+    // iOS Swipe Gestures (Right = iOS Orange Pin, Left = iOS Red Archive)
     private void setupSwipeGestures() {
         ItemTouchHelper.SimpleCallback swipeCallback = new ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT) {
             @Override
@@ -285,17 +280,17 @@ public class MainActivity extends AppCompatActivity {
                 Paint paint = new Paint();
                 Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                 textPaint.setColor(Color.WHITE);
-                textPaint.setTextSize(38f);
+                textPaint.setTextSize(36f);
                 textPaint.setFakeBoldText(true);
 
                 if (dX > 0) {
-                    paint.setColor(Color.parseColor("#008069"));
+                    paint.setColor(Color.parseColor("#FF9500")); // iOS System Orange
                     c.drawRect((float) itemView.getLeft(), (float) itemView.getTop(), dX, (float) itemView.getBottom(), paint);
-                    c.drawText("📌 Pin / Unpin", itemView.getLeft() + 40f, itemView.getTop() + (itemView.getHeight() / 2f) + 12f, textPaint);
+                    c.drawText("Pin", itemView.getLeft() + 45f, itemView.getTop() + (itemView.getHeight() / 2f) + 12f, textPaint);
                 } else if (dX < 0) {
-                    paint.setColor(Color.parseColor("#D97706"));
+                    paint.setColor(Color.parseColor("#FF3B30")); // iOS System Red
                     c.drawRect((float) itemView.getRight() + dX, (float) itemView.getTop(), (float) itemView.getRight(), (float) itemView.getBottom(), paint);
-                    c.drawText("📥 Archive", itemView.getRight() - 230f, itemView.getTop() + (itemView.getHeight() / 2f) + 12f, textPaint);
+                    c.drawText("Hide", itemView.getRight() - 130f, itemView.getTop() + (itemView.getHeight() / 2f) + 12f, textPaint);
                 }
                 super.onChildDraw(c, rv, vh, dX, dY, actionState, isCurrentlyActive);
             }
@@ -314,7 +309,7 @@ public class MainActivity extends AppCompatActivity {
             nowPinned = true;
         }
         prefs.edit().putStringSet("pinned_chats", pinned).apply();
-        Toast.makeText(this, nowPinned ? "Pinned to top" : "Unpinned", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, nowPinned ? "Pinned" : "Unpinned", Toast.LENGTH_SHORT).show();
         loadSmsThreads();
     }
 
@@ -324,8 +319,8 @@ public class MainActivity extends AppCompatActivity {
         prefs.edit().putStringSet("archived_chats", archived).apply();
         loadSmsThreads();
 
-        Snackbar.make(rvMainList, "Chat archived", Snackbar.LENGTH_LONG)
-                .setAction("UNDO", v -> {
+        Snackbar.make(rvMainList, "Conversation hidden", Snackbar.LENGTH_LONG)
+                .setAction("Undo", v -> {
                     Set<String> restore = new HashSet<>(prefs.getStringSet("archived_chats", new HashSet<>()));
                     restore.remove(address);
                     prefs.edit().putStringSet("archived_chats", restore).apply();
@@ -335,21 +330,21 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateTabUI() {
         if (currentTab == 0) {
+            tvLargeTitle.setText("Messages");
             scrollFilterPills.setVisibility(View.VISIBLE);
             cardFinanceSummary.setVisibility(View.GONE);
-            fabAction.setImageResource(android.R.drawable.ic_dialog_email);
             rvMainList.setAdapter(smsAdapter);
             applyFilters();
         } else if (currentTab == 1) {
+            tvLargeTitle.setText("Recents");
             scrollFilterPills.setVisibility(View.GONE);
             cardFinanceSummary.setVisibility(View.GONE);
-            fabAction.setImageResource(android.R.drawable.ic_menu_call);
             rvMainList.setAdapter(callAdapter);
             loadCallLogs();
         } else {
+            tvLargeTitle.setText("Banking");
             scrollFilterPills.setVisibility(View.GONE);
             cardFinanceSummary.setVisibility(View.VISIBLE);
-            fabAction.setImageResource(android.R.drawable.ic_dialog_email);
             rvMainList.setAdapter(smsAdapter);
             applyFilters();
         }
