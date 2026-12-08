@@ -1,7 +1,7 @@
 package com.smartsms.pro.adapter;
 
 import android.content.Context;
-import android.content.res.TypedArray;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.text.format.DateFormat;
 import android.view.Gravity;
@@ -12,10 +12,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
-import com.google.android.material.card.MaterialCardView;
-import com.google.android.material.shape.ShapeAppearanceModel;
 import com.smartsms.pro.R;
 import com.smartsms.pro.model.SmsItem;
+import com.smartsms.pro.ui.IosBubbleDrawable;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -69,58 +68,57 @@ public class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.ViewHolder> {
         SmsItem item = messages.get(position);
         boolean isSent = (item.type == 2);
         boolean isSelected = selectedIds.contains(item.id);
+        float density = context.getResources().getDisplayMetrics().density;
 
-        h.rowWrapper.setBackgroundColor(isSelected ? Color.parseColor("#3300A884") : Color.TRANSPARENT);
+        h.rowWrapper.setBackgroundColor(isSelected ? Color.parseColor("#26007AFF") : Color.TRANSPARENT);
 
-        if (position == 0 || (item.date - messages.get(position - 1).date) > 7200000L) {
+        // iOS Centered Timestamp Header
+        if (position == 0 || (item.date - messages.get(position - 1).date) > 3600000L) {
             h.tvDateHeader.setVisibility(View.VISIBLE);
-            h.tvDateHeader.setText(DateFormat.format("EEEE d MMM • h:mm a", item.date));
+            h.tvDateHeader.setText(DateFormat.format("EEE, d MMM  h:mm a", item.date));
         } else {
             h.tvDateHeader.setVisibility(View.GONE);
         }
 
-        boolean sameAsPrev = position > 0 && messages.get(position - 1).type == item.type
-                && (item.date - messages.get(position - 1).date) < 300000L;
-        boolean sameAsNext = position < messages.size() - 1 && messages.get(position + 1).type == item.type
-                && (messages.get(position + 1).date - item.date) < 300000L;
+        // Show tail only on the last bubble of a consecutive group (iOS behavior)
+        boolean isLastInGroup = (position == messages.size() - 1)
+                || (messages.get(position + 1).type != item.type)
+                || ((messages.get(position + 1).date - item.date) > 180000L);
 
-        float big = 48f;
-        float small = 10f;
-        ShapeAppearanceModel.Builder shape = new ShapeAppearanceModel.Builder();
+        boolean isDark = (context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
 
-        if (isSent) {
-            shape.setTopLeftCornerSize(big).setBottomLeftCornerSize(big)
-                 .setTopRightCornerSize(sameAsPrev ? small : big)
-                 .setBottomRightCornerSize(sameAsNext ? small : big);
-        } else {
-            shape.setTopRightCornerSize(big).setBottomRightCornerSize(big)
-                 .setTopLeftCornerSize(sameAsPrev ? small : big)
-                 .setBottomLeftCornerSize(sameAsNext ? small : big);
-        }
-        h.cardBubble.setShapeAppearanceModel(shape.build());
         h.container.setGravity(isSent ? Gravity.END : Gravity.START);
 
+        int padSide = (int) (14 * density);
+        int padTailSide = (int) (20 * density);
+        int padVert = (int) (8 * density);
+
         if (isSent) {
-            // WhatsApp Signature Teal/Green Outgoing Bubble
-            h.cardBubble.setCardBackgroundColor(Color.parseColor("#005C4B"));
+            // iOS Signature SMS Green (#34C759)
+            int bubbleColor = Color.parseColor("#34C759");
+            h.bubbleBox.setBackground(new IosBubbleDrawable(bubbleColor, true, isLastInGroup, density));
+            h.bubbleBox.setPadding(padSide, padVert, padTailSide, padVert);
             h.tvBody.setTextColor(Color.WHITE);
-            h.tvBody.setLinkTextColor(Color.parseColor("#A7F3D0"));
-            h.tvMeta.setTextColor(Color.parseColor("#A7F3D0"));
-            h.tvMeta.setText(DateFormat.format("h:mm a", item.date) + " ✓✓");
+            h.tvBody.setLinkTextColor(Color.WHITE);
         } else {
-            int surfaceHigh = resolveThemeColor(com.google.android.material.R.attr.colorSurfaceContainerHigh);
-            int onSurface = resolveThemeColor(com.google.android.material.R.attr.colorOnSurface);
-            int onSurfaceVariant = resolveThemeColor(com.google.android.material.R.attr.colorOnSurfaceVariant);
-            h.cardBubble.setCardBackgroundColor(surfaceHigh);
-            h.tvBody.setTextColor(onSurface);
-            h.tvBody.setLinkTextColor(Color.parseColor("#34B7F1"));
-            h.tvMeta.setTextColor(onSurfaceVariant);
-            h.tvMeta.setText(DateFormat.format("h:mm a", item.date));
+            // iOS Incoming Gray (#E9E9EB Light / #262629 Dark)
+            int bubbleColor = isDark ? Color.parseColor("#262629") : Color.parseColor("#E9E9EB");
+            h.bubbleBox.setBackground(new IosBubbleDrawable(bubbleColor, false, isLastInGroup, density));
+            h.bubbleBox.setPadding(padTailSide, padVert, padSide, padVert);
+            h.tvBody.setTextColor(isDark ? Color.WHITE : Color.BLACK);
+            h.tvBody.setLinkTextColor(Color.parseColor("#007AFF"));
+        }
+
+        // "Delivered" label below the very last outgoing message
+        if (isSent && position == messages.size() - 1) {
+            h.tvDeliveredStatus.setVisibility(View.VISIBLE);
+        } else {
+            h.tvDeliveredStatus.setVisibility(View.GONE);
         }
 
         h.tvBody.setText(item.body);
 
-        // Long-press to start selection; tap to toggle when selection is active
         View.OnLongClickListener longClick = v -> {
             toggleSelection(item.id);
             return true;
@@ -132,16 +130,9 @@ public class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.ViewHolder> {
         };
 
         h.rowWrapper.setOnLongClickListener(longClick);
-        h.cardBubble.setOnLongClickListener(longClick);
+        h.bubbleBox.setOnLongClickListener(longClick);
         h.rowWrapper.setOnClickListener(click);
-        h.cardBubble.setOnClickListener(click);
-    }
-
-    private int resolveThemeColor(int attr) {
-        TypedArray a = context.obtainStyledAttributes(new int[]{attr});
-        int color = a.getColor(0, Color.DKGRAY);
-        a.recycle();
-        return color;
+        h.bubbleBox.setOnClickListener(click);
     }
 
     @Override
@@ -150,18 +141,17 @@ public class ChatAdapter extends RecyclerView.Adapter<ChatAdapter.ViewHolder> {
     }
 
     static class ViewHolder extends RecyclerView.ViewHolder {
-        LinearLayout rowWrapper, container;
-        MaterialCardView cardBubble;
-        TextView tvDateHeader, tvBody, tvMeta;
+        LinearLayout rowWrapper, container, bubbleBox;
+        TextView tvDateHeader, tvBody, tvDeliveredStatus;
 
         ViewHolder(@NonNull View itemView) {
             super(itemView);
             rowWrapper = itemView.findViewById(R.id.layoutRowWrapper);
             container = itemView.findViewById(R.id.layoutBubbleContainer);
-            cardBubble = itemView.findViewById(R.id.cardBubble);
+            bubbleBox = itemView.findViewById(R.id.bubbleBox);
             tvDateHeader = itemView.findViewById(R.id.tvDateHeader);
             tvBody = itemView.findViewById(R.id.tvMessageBody);
-            tvMeta = itemView.findViewById(R.id.tvMessageMeta);
+            tvDeliveredStatus = itemView.findViewById(R.id.tvDeliveredStatus);
         }
     }
 }
