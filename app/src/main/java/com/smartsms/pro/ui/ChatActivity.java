@@ -20,15 +20,15 @@ import android.telephony.SubscriptionManager;
 import android.text.InputType;
 import android.view.View;
 import android.widget.EditText;
-import android.widget.LinearLayout;
 import android.widget.PopupMenu;
+import android.widget.RelativeLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
-import com.google.android.material.button.MaterialButton;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -54,9 +54,9 @@ public class ChatActivity extends AppCompatActivity {
     private String displayName;
     private boolean isNewChat;
     private EditText etRecipient, etMessageInput;
-    private MaterialButton btnSimSwitch;
-    private TextView tvChatTitle, tvChatAvatar, tvSelectedCount;
-    private LinearLayout layoutNormalHeader, layoutSelectionHeader;
+    private TextView tvChatTitle, tvChatAvatar, tvSelectedCount, btnSendSms, btnIosPlusMenu;
+    private RelativeLayout layoutNormalHeader;
+    private LinearLayout layoutSelectionHeader;
     private ChipGroup chipGroupReplies;
     private RecyclerView rvMessages;
     private ChatAdapter chatAdapter;
@@ -77,7 +77,8 @@ public class ChatActivity extends AppCompatActivity {
         tvChatAvatar = findViewById(R.id.tvChatAvatar);
         etRecipient = findViewById(R.id.etRecipient);
         etMessageInput = findViewById(R.id.etMessageInput);
-        btnSimSwitch = findViewById(R.id.btnSimSwitch);
+        btnSendSms = findViewById(R.id.btnSendSms);
+        btnIosPlusMenu = findViewById(R.id.btnIosPlusMenu);
         chipGroupReplies = findViewById(R.id.chipGroupReplies);
         rvMessages = findViewById(R.id.rvMessages);
 
@@ -88,6 +89,17 @@ public class ChatActivity extends AppCompatActivity {
         if (targetAddress == null && getIntent().getData() != null) {
             targetAddress = getIntent().getData().getSchemeSpecificPart();
         }
+
+        // Style iOS Plus (+) Circle Button & Up-Arrow (↑) Green Send Circle
+        GradientDrawable plusBg = new GradientDrawable();
+        plusBg.setShape(GradientDrawable.OVAL);
+        plusBg.setColor(Color.parseColor("#268E8E93"));
+        btnIosPlusMenu.setBackground(plusBg);
+
+        GradientDrawable sendBg = new GradientDrawable();
+        sendBg.setShape(GradientDrawable.OVAL);
+        sendBg.setColor(Color.parseColor("#34C759")); // iOS SMS Green
+        btnSendSms.setBackground(sendBg);
 
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
 
@@ -101,19 +113,22 @@ public class ChatActivity extends AppCompatActivity {
             }
         });
 
-        findViewById(R.id.btnCancelSelect).setOnClickListener(v -> chatAdapter.clearSelection());
-        findViewById(R.id.btnBackupSelected).setOnClickListener(v -> promptUsernameAndBackup());
-        findViewById(R.id.btnCopySelected).setOnClickListener(v -> copySelectedMessages());
-
-        findViewById(R.id.btnChatMenu).setOnClickListener(v -> {
+        // Tapping Center Contact Header opens iOS Contact Options
+        findViewById(R.id.layoutCenterContact).setOnClickListener(v -> {
             PopupMenu popup = new PopupMenu(this, v);
-            popup.getMenu().add("Save payment to user (Web)");
-            popup.getMenu().add("Call " + (targetAddress != null ? targetAddress : ""));
+            popup.getMenu().add("Save Latest SMS to User ID (Web)");
+            popup.getMenu().add("Copy Number (" + (targetAddress != null ? targetAddress : "") + ")");
+            popup.getMenu().add("Call");
             popup.setOnMenuItemClickListener(item -> {
-                if ("Save payment to user (Web)".equals(item.getTitle())) {
-                    if (!smsList.isEmpty()) {
-                        chatAdapter.getSelectedIds().add(smsList.get(smsList.size() - 1).id);
-                        promptUsernameAndBackup();
+                String title = item.getTitle().toString();
+                if (title.startsWith("Save Latest") && !smsList.isEmpty()) {
+                    chatAdapter.getSelectedIds().add(smsList.get(smsList.size() - 1).id);
+                    promptUsernameAndBackup();
+                } else if (title.startsWith("Copy Number") && targetAddress != null) {
+                    ClipboardManager cb = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cb != null) {
+                        cb.setPrimaryClip(ClipData.newPlainText("Number", targetAddress));
+                        Toast.makeText(this, "Number copied", Toast.LENGTH_SHORT).show();
                     }
                 } else if (targetAddress != null) {
                     startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + targetAddress)));
@@ -123,11 +138,37 @@ public class ChatActivity extends AppCompatActivity {
             popup.show();
         });
 
-        GradientDrawable circle = new GradientDrawable();
-        circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(Color.parseColor("#D1FAE5"));
-        tvChatAvatar.setBackground(circle);
-        tvChatAvatar.setTextColor(Color.parseColor("#065F46"));
+        // iOS Plus (+) Menu: Switch SIM / Save Payment to Web
+        btnIosPlusMenu.setOnClickListener(v -> {
+            PopupMenu popup = new PopupMenu(this, v);
+            popup.getMenu().add("Switch SIM Card");
+            popup.getMenu().add("Save Payment SMS to User ID");
+            popup.setOnMenuItemClickListener(item -> {
+                if ("Switch SIM Card".equals(item.getTitle())) {
+                    if (activeSims.size() > 1) {
+                        currentSimIndex = (currentSimIndex + 1) % activeSims.size();
+                        updateSimButtonLabel();
+                    } else {
+                        Toast.makeText(this, "Single SIM active", Toast.LENGTH_SHORT).show();
+                    }
+                } else if (!smsList.isEmpty()) {
+                    chatAdapter.getSelectedIds().add(smsList.get(smsList.size() - 1).id);
+                    promptUsernameAndBackup();
+                }
+                return true;
+            });
+            popup.show();
+        });
+
+        findViewById(R.id.btnCancelSelect).setOnClickListener(v -> chatAdapter.clearSelection());
+        findViewById(R.id.btnBackupSelected).setOnClickListener(v -> promptUsernameAndBackup());
+
+        GradientDrawable avatarBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#A4AAB3"), Color.parseColor("#8E8E93")}
+        );
+        avatarBg.setShape(GradientDrawable.OVAL);
+        tvChatAvatar.setBackground(avatarBg);
 
         if (isNewChat || targetAddress == null || targetAddress.isEmpty()) {
             tvChatTitle.setText("New Message");
@@ -135,7 +176,7 @@ public class ChatActivity extends AppCompatActivity {
             etRecipient.setVisibility(View.VISIBLE);
         } else {
             String title = displayName != null ? displayName : targetAddress;
-            tvChatTitle.setText(title);
+            tvChatTitle.setText(title + " ›");
             tvChatAvatar.setText(title.substring(0, 1).toUpperCase());
             etRecipient.setVisibility(View.GONE);
         }
@@ -157,17 +198,7 @@ public class ChatActivity extends AppCompatActivity {
         rvMessages.setAdapter(chatAdapter);
 
         setupDualSim();
-
-        btnSimSwitch.setOnClickListener(v -> {
-            if (activeSims.size() > 1) {
-                currentSimIndex = (currentSimIndex + 1) % activeSims.size();
-                updateSimButtonLabel();
-            } else {
-                Toast.makeText(this, "Single SIM active", Toast.LENGTH_SHORT).show();
-            }
-        });
-
-        findViewById(R.id.btnSendSms).setOnClickListener(v -> sendMessage());
+        btnSendSms.setOnClickListener(v -> sendMessage());
 
         if (targetAddress != null && !targetAddress.isEmpty()) {
             loadChatHistory();
@@ -175,7 +206,6 @@ public class ChatActivity extends AppCompatActivity {
         setupSmartReplies();
     }
 
-    // BOC ("Balance available"), Sampath, ComBank, HNB සියලුම Balance formats ඉවත් කිරීම
     private String redactAvailableBalance(String rawSms) {
         if (rawSms == null) return "";
         String cleaned = rawSms.replaceAll(
@@ -203,18 +233,18 @@ public class ChatActivity extends AppCompatActivity {
         if (ids.isEmpty()) return;
 
         final EditText inputUsername = new EditText(this);
-        inputUsername.setHint("Enter Customer Username (e.g. kamal99)");
+        inputUsername.setHint("Enter User ID (e.g. mahesh34)");
         inputUsername.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
         inputUsername.setPadding(48, 32, 48, 32);
 
         new MaterialAlertDialogBuilder(this)
                 .setTitle("Save to User Payment History")
-                .setMessage("Available balance will be automatically removed before saving.")
+                .setMessage("Available balance will be automatically hidden before saving.")
                 .setView(inputUsername)
-                .setPositiveButton("Upload & Save", (dialog, which) -> {
+                .setPositiveButton("Save", (dialog, which) -> {
                     String username = inputUsername.getText().toString().trim();
                     if (username.isEmpty()) {
-                        Toast.makeText(this, "Please enter a username!", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, "Enter User ID", Toast.LENGTH_SHORT).show();
                         return;
                     }
                     uploadSelectedToUserHistory(username);
@@ -254,7 +284,7 @@ public class ChatActivity extends AppCompatActivity {
             return;
         }
 
-        Toast.makeText(this, "Saving to " + username + "'s history...", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Saving to " + username + "...", Toast.LENGTH_SHORT).show();
         chatAdapter.clearSelection();
 
         new Thread(() -> {
@@ -279,36 +309,20 @@ public class ChatActivity extends AppCompatActivity {
                 int code = conn.getResponseCode();
                 runOnUiThread(() -> {
                     if (code == 200) {
-                        Toast.makeText(this, "✅ Saved to " + username + " payment history!", Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, "Saved to " + username + " payment history", Toast.LENGTH_LONG).show();
                     } else {
-                        Toast.makeText(this, "❌ Server Error: HTTP " + code, Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, "Server Error: HTTP " + code, Toast.LENGTH_LONG).show();
                     }
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "❌ Failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> Toast.makeText(this, "Failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
             }
         }).start();
     }
 
-    private void copySelectedMessages() {
-        Set<Long> ids = chatAdapter.getSelectedIds();
-        StringBuilder sb = new StringBuilder();
-        for (SmsItem item : smsList) {
-            if (ids.contains(item.id)) {
-                sb.append(item.body).append("\n\n");
-            }
-        }
-        ClipboardManager cb = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cb != null && sb.length() > 0) {
-            cb.setPrimaryClip(ClipData.newPlainText("Selected SMS", sb.toString().trim()));
-            Toast.makeText(this, "Copied " + ids.size() + " messages", Toast.LENGTH_SHORT).show();
-        }
-        chatAdapter.clearSelection();
-    }
-
     private void setupSmartReplies() {
         chipGroupReplies.removeAllViews();
-        List<String> suggestions = new ArrayList<>(Arrays.asList("Done ⏳", "Okay", "Thanks", "Call me"));
+        List<String> suggestions = new ArrayList<>(Arrays.asList("Done", "Okay", "Thanks", "Call me"));
         if (!smsList.isEmpty()) {
             String last = smsList.get(smsList.size() - 1).body.toLowerCase();
             if (last.contains("activate") || last.contains("paid") || last.contains("payment")) {
@@ -342,11 +356,9 @@ public class ChatActivity extends AppCompatActivity {
             SubscriptionInfo info = activeSims.get(currentSimIndex);
             CharSequence carrier = info.getCarrierName();
             String carrierName = carrier != null ? carrier.toString() : "SIM";
-            btnSimSwitch.setText((info.getSimSlotIndex() + 1) + ": " + carrierName);
-            etMessageInput.setHint((info.getSimSlotIndex() + 1) + " " + carrierName + " • Message");
+            etMessageInput.setHint("Text Message • " + (info.getSimSlotIndex() + 1) + " " + carrierName);
         } else {
-            btnSimSwitch.setText("SIM 1");
-            etMessageInput.setHint("Message");
+            etMessageInput.setHint("Text Message");
         }
     }
 
@@ -410,7 +422,7 @@ public class ChatActivity extends AppCompatActivity {
             getContentResolver().insert(Uri.parse("content://sms/sent"), values);
 
             targetAddress = recipient;
-            tvChatTitle.setText(recipient);
+            tvChatTitle.setText(recipient + " ›");
             etRecipient.setVisibility(View.GONE);
             etMessageInput.setText("");
             loadChatHistory();
