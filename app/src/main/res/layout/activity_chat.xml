@@ -118,7 +118,7 @@
         android:layout_height="0.5dp"
         android:background="?attr/colorOutlineVariant" />
 
-    <!-- New Message Recipient Row with Phonebook Picker Button -->
+    <!-- New Message Recipient Row with Phonebook Picker -->
     <LinearLayout
         android:id="@+id/layoutRecipientRow"
         android:layout_width="match_parent"
@@ -161,14 +161,28 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/rvMessages"
+    <!-- Chat Area with Custom Wallpaper / Background Layer -->
+    <FrameLayout
+        android:id="@+id/layoutChatBackdrop"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:clipToPadding="false"
-        android:paddingHorizontal="10dp"
-        android:paddingVertical="8dp" />
+        android:layout_weight="1">
+
+        <ImageView
+            android:id="@+id/ivChatWallpaper"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvMessages"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="8dp" />
+    </FrameLayout>
 
     <!-- Smart Reply Chips -->
     <HorizontalScrollView
