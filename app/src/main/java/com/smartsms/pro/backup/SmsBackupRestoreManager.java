@@ -50,7 +50,8 @@ public class SmsBackupRestoreManager {
             try (Cursor countCursor = context.getContentResolver().query(smsUri, new String[]{"_id"}, null, null, null)) {
                 if (countCursor != null) totalSms = countCursor.getCount();
             } catch (Exception e) {
-                mainHandler.post(() -> callback.onComplete(false, "Cannot read SMS: " + e.getMessage()));
+                final String errMsg = e.getMessage();
+                mainHandler.post(() -> callback.onComplete(false, "Cannot read SMS: " + errMsg));
                 return;
             }
 
@@ -102,13 +103,14 @@ public class SmsBackupRestoreManager {
                         }
                     }
                 } catch (Exception e) {
-                    mainHandler.post(() -> callback.onComplete(false, "Read error at " + processed + ": " + e.getMessage()));
+                    final int doneAtError = processed;
+                    final String errMsg = e.getMessage();
+                    mainHandler.post(() -> callback.onComplete(false, "Read error at " + doneAtError + ": " + errMsg));
                     return;
                 }
 
-                if (rowsRead == 0) break; // All messages processed
+                if (rowsRead == 0) break;
 
-                // Upload batch with 3x retry protection
                 boolean uploaded = false;
                 String lastError = "";
                 for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
@@ -134,7 +136,8 @@ public class SmsBackupRestoreManager {
                 }
 
                 if (cancelFlag.get()) {
-                    mainHandler.post(() -> callback.onComplete(false, "Backup cancelled at " + processed + " / " + finalTotal + " (Safe to resume anytime)."));
+                    final int doneAtCancel = processed;
+                    mainHandler.post(() -> callback.onComplete(false, "Backup cancelled at " + doneAtCancel + " / " + finalTotal + " (Safe to resume anytime)."));
                     return;
                 }
 
@@ -181,7 +184,8 @@ public class SmsBackupRestoreManager {
                 JSONObject infoResp = postJson(apiUrl, infoReq);
                 totalOnServer = infoResp.optInt("total", 0);
             } catch (Exception e) {
-                mainHandler.post(() -> callback.onComplete(false, "Cannot connect to server: " + e.getMessage()));
+                final String errMsg = e.getMessage();
+                mainHandler.post(() -> callback.onComplete(false, "Cannot connect to server: " + errMsg));
                 return;
             }
 
@@ -193,7 +197,6 @@ public class SmsBackupRestoreManager {
             final int finalTotal = totalOnServer;
             mainHandler.post(() -> callback.onProgress(0, finalTotal, "Indexing existing phone SMS to prevent duplicates..."));
 
-            // Build lightweight fingerprint set of existing SMS (address|date|type) -> ~2MB even for 50,000 SMS
             Set<String> existingKeys = new HashSet<>();
             Uri smsUri = Uri.parse("content://sms");
             try (Cursor c = context.getContentResolver().query(smsUri, new String[]{"address", "date", "type"}, null, null, null)) {
@@ -241,17 +244,19 @@ public class SmsBackupRestoreManager {
                 }
 
                 if (cancelFlag.get()) {
-                    mainHandler.post(() -> callback.onComplete(false, "Restore cancelled. Restored " + restoredCount + " SMS so far."));
+                    final int restoredAtCancel = restoredCount;
+                    mainHandler.post(() -> callback.onComplete(false, "Restore cancelled. Restored " + restoredAtCancel + " SMS so far."));
                     return;
                 }
 
                 if (items == null) {
                     final String err = lastError;
-                    mainHandler.post(() -> callback.onComplete(false, "Network interrupted: " + err + "\nRestored " + restoredCount + " SMS safely."));
+                    final int restoredAtErr = restoredCount;
+                    mainHandler.post(() -> callback.onComplete(false, "Network interrupted: " + err + "\nRestored " + restoredAtErr + " SMS safely."));
                     return;
                 }
 
-                if (items.length() == 0) break; // Finished all batches
+                if (items.length() == 0) break;
 
                 List<ContentValues> toInsert = new ArrayList<>();
                 for (int i = 0; i < items.length(); i++) {
