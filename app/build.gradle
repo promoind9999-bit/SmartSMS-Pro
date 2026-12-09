@@ -10,8 +10,8 @@ android {
         applicationId "com.smartsms.pro"
         minSdk 26
         targetSdk 35
-        versionCode 3
-        versionName "3.0-iOS-AI"
+        versionCode 4
+        versionName "4.0-Unlimited-AI"
     }
 
     buildTypes {
@@ -38,6 +38,7 @@ dependencies {
     implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
     implementation 'androidx.core:core:1.13.1'
 
-    // 100% Free Offline On-Device AI Smart Reply (Google ML Kit)
+    // 100% Free Unlimited Offline On-Device AI (Google ML Kit)
     implementation 'com.google.mlkit:smart-reply:17.0.3'
+    implementation 'com.google.mlkit:entity-extraction:16.0.0-beta6'
 }
