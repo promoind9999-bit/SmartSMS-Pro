@@ -37,6 +37,7 @@ import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
+import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
@@ -72,7 +73,7 @@ public class MainActivity extends AppCompatActivity {
     private CallLogAdapter callAdapter;
     private RecyclerView rvMainList;
     private SwipeRefreshLayout swipeRefresh;
-    private TextView btnSetDefault, tvLargeTitle, tvTotalCredit, tvTotalDebit;
+    private TextView btnSetDefault, tvLargeTitle, tvCollapsedTitle, tvTotalCredit, tvTotalDebit;
     private MaterialCardView cardFinanceSummary;
     private View scrollFilterPills;
     private EditText etSearch;
@@ -110,10 +111,12 @@ public class MainActivity extends AppCompatActivity {
 
         prefs = getSharedPreferences("smartsms_prefs", MODE_PRIVATE);
 
+        AppBarLayout appBarMain = findViewById(R.id.appBarMain);
         rvMainList = findViewById(R.id.rvMainList);
         swipeRefresh = findViewById(R.id.swipeRefresh);
         btnSetDefault = findViewById(R.id.btnSetDefault);
         tvLargeTitle = findViewById(R.id.tvLargeTitle);
+        tvCollapsedTitle = findViewById(R.id.tvCollapsedTitle);
         cardFinanceSummary = findViewById(R.id.cardFinanceSummary);
         scrollFilterPills = findViewById(R.id.scrollFilterPills);
         tvTotalCredit = findViewById(R.id.tvTotalCredit);
@@ -121,6 +124,15 @@ public class MainActivity extends AppCompatActivity {
         etSearch = findViewById(R.id.etSearch);
         ChipGroup chipGroupFilters = findViewById(R.id.chipGroupFilters);
         bottomNav = findViewById(R.id.bottomNav);
+
+        // Smooth iOS Large Title Collapse Animation on Scroll
+        appBarMain.addOnOffsetChangedListener((appBarLayout, verticalOffset) -> {
+            int totalScrollRange = appBarLayout.getTotalScrollRange();
+            if (totalScrollRange == 0) return;
+            float ratio = Math.abs(verticalOffset) / (float) totalScrollRange;
+            tvLargeTitle.setAlpha(Math.max(0f, 1f - (ratio * 1.4f)));
+            tvCollapsedTitle.setAlpha(Math.min(1f, Math.max(0f, (ratio - 0.4f) * 1.7f)));
+        });
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -222,6 +234,7 @@ public class MainActivity extends AppCompatActivity {
         String currentUrl = prefs.getString("backup_url", DEFAULT_BACKUP_URL);
         String currentKey = prefs.getString("backup_api_key", DEFAULT_API_KEY);
         String savedVaultPass = prefs.getString("vault_enc_password", "");
+        boolean isBlue = prefs.getBoolean("ios_blue_theme", false);
 
         ScrollView scrollView = new ScrollView(this);
         LinearLayout container = new LinearLayout(this);
@@ -230,7 +243,7 @@ public class MainActivity extends AppCompatActivity {
         scrollView.addView(container);
 
         TextView lblVault = new TextView(this);
-        lblVault.setText("🔒 AES-256 Encrypted SMS Vault (50,000+ Safe)");
+        lblVault.setText("🔒 AES-256 Encrypted Vault & iOS Appearance");
         lblVault.setTextSize(13f);
         lblVault.setTextColor(Color.parseColor("#007AFF"));
         container.addView(lblVault);
@@ -244,6 +257,11 @@ public class MainActivity extends AppCompatActivity {
         btnFullRestore.setText("Decrypt & Restore All SMS from Web");
         btnFullRestore.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor("#34C759")));
         container.addView(btnFullRestore);
+
+        MaterialButton btnBubbleTheme = new MaterialButton(this);
+        btnBubbleTheme.setText(isBlue ? "Bubble Color: iMessage Blue (Tap to Switch)" : "Bubble Color: SMS Green (Tap to Switch)");
+        btnBubbleTheme.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor(isBlue ? "#007AFF" : "#34C759")));
+        container.addView(btnBubbleTheme);
 
         MaterialButton btnWallpaper = new MaterialButton(this);
         btnWallpaper.setText("Change Chat Background / Wallpaper");
@@ -336,6 +354,13 @@ public class MainActivity extends AppCompatActivity {
             String pass = etVaultPass.getText().toString().trim();
             settingsDialog.dismiss();
             promptVaultPasswordAndRun(false, pass);
+        });
+
+        btnBubbleTheme.setOnClickListener(v -> {
+            boolean next = !prefs.getBoolean("ios_blue_theme", false);
+            prefs.edit().putBoolean("ios_blue_theme", next).apply();
+            btnBubbleTheme.setText(next ? "Bubble Color: iMessage Blue (Tap to Switch)" : "Bubble Color: SMS Green (Tap to Switch)");
+            btnBubbleTheme.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.parseColor(next ? "#007AFF" : "#34C759")));
         });
 
         btnWallpaper.setOnClickListener(v -> {
@@ -564,18 +589,21 @@ public class MainActivity extends AppCompatActivity {
     private void updateTabUI() {
         if (currentTab == 0) {
             tvLargeTitle.setText("Messages");
+            tvCollapsedTitle.setText("Messages");
             scrollFilterPills.setVisibility(View.VISIBLE);
             cardFinanceSummary.setVisibility(View.GONE);
             rvMainList.setAdapter(smsAdapter);
             applyFilters();
         } else if (currentTab == 1) {
             tvLargeTitle.setText("Recents");
+            tvCollapsedTitle.setText("Recents");
             scrollFilterPills.setVisibility(View.GONE);
             cardFinanceSummary.setVisibility(View.GONE);
             rvMainList.setAdapter(callAdapter);
             loadCallLogs();
         } else {
             tvLargeTitle.setText("Banking");
+            tvCollapsedTitle.setText("Banking");
             scrollFilterPills.setVisibility(View.GONE);
             cardFinanceSummary.setVisibility(View.VISIBLE);
             rvMainList.setAdapter(smsAdapter);
