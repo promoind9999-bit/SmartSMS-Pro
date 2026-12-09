@@ -15,6 +15,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.CalendarContract;
 import android.provider.ContactsContract;
 import android.provider.Telephony;
 import android.telephony.SmsManager;
@@ -47,6 +48,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.smartsms.pro.R;
 import com.smartsms.pro.adapter.ChatAdapter;
 import com.smartsms.pro.model.SmsItem;
+import com.smartsms.pro.parser.SmartAiAssistant;
 import com.smartsms.pro.parser.SmartAiReplyEngine;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -191,7 +193,6 @@ public class ChatActivity extends AppCompatActivity {
             }
         });
 
-        // Tapping Center Contact Header opens iOS Contact Poster Bottom Sheet
         findViewById(R.id.layoutCenterContact).setOnClickListener(v -> showIosContactPosterSheet());
 
         btnIosPlusMenu.setOnClickListener(v -> {
@@ -312,7 +313,6 @@ public class ChatActivity extends AppCompatActivity {
         btnSendSms.setBackground(sendBg);
     }
 
-    // iOS Contact Poster Bottom Sheet Card
     private void showIosContactPosterSheet() {
         BottomSheetDialog sheet = new BottomSheetDialog(this);
         float density = getResources().getDisplayMetrics().density;
@@ -383,10 +383,42 @@ public class ChatActivity extends AppCompatActivity {
         sheet.show();
     }
 
-    // Google ML Kit + Sinhala/Singlish Offline AI Smart Reply Generator
+    // Combined Offline ML Kit Entity Action Chips + Smart AI Reply Chips
     private void refreshAiSmartReplies() {
+        chipGroupReplies.removeAllViews();
+
+        // 1. Extract Entities (Calendar Events, Tracking Numbers, Amounts) from last message
+        if (!smsList.isEmpty()) {
+            String lastBody = smsList.get(smsList.size() - 1).body;
+            SmartAiAssistant.extractActionChips(lastBody, actions -> {
+                for (SmartAiAssistant.SmartActionChip act : actions) {
+                    Chip actionChip = new Chip(this);
+                    actionChip.setText(act.label);
+                    actionChip.setChipCornerRadius(40f);
+                    actionChip.setOnClickListener(v -> {
+                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                        if ("CALENDAR".equals(act.type)) {
+                            Intent calIntent = new Intent(Intent.ACTION_INSERT)
+                                    .setData(CalendarContract.Events.CONTENT_URI)
+                                    .putExtra(CalendarContract.Events.TITLE, "SMS Reminder: " + (displayName != null ? displayName : targetAddress))
+                                    .putExtra(CalendarContract.Events.DESCRIPTION, act.payload)
+                                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, act.timestamp);
+                            startActivity(calIntent);
+                        } else {
+                            ClipboardManager cb = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                            if (cb != null) {
+                                cb.setPrimaryClip(ClipData.newPlainText(act.type, act.payload));
+                                Toast.makeText(this, "Copied: " + act.payload, Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    });
+                    chipGroupReplies.addView(actionChip, 0);
+                }
+            });
+        }
+
+        // 2. Generate 3 Offline AI Smart Reply Suggestions
         SmartAiReplyEngine.generateReplies(smsList, suggestions -> {
-            chipGroupReplies.removeAllViews();
             for (String text : suggestions) {
                 Chip chip = new Chip(this);
                 chip.setText("✨ " + text);
