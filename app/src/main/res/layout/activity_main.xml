@@ -13,86 +13,78 @@
         android:background="?attr/colorSurface"
         app:elevation="0dp">
 
+        <!-- Fixed Top iOS Action Bar (Always Visible) -->
+        <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:background="?attr/colorSurface"
+            android:paddingHorizontal="16dp">
+
+            <TextView
+                android:id="@+id/btnIosSettings"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_alignParentStart="true"
+                android:gravity="center_vertical"
+                android:text="Settings"
+                android:textColor="#007AFF"
+                android:textSize="16sp" />
+
+            <!-- Centered Collapsed Title (Appears as Large Title scrolls up) -->
+            <TextView
+                android:id="@+id/tvCollapsedTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_centerInParent="true"
+                android:alpha="0"
+                android:gravity="center"
+                android:text="Messages"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnSetDefault"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_centerInParent="true"
+                android:background="?attr/colorSurface"
+                android:gravity="center"
+                android:paddingHorizontal="8dp"
+                android:text="Set Default SMS"
+                android:textColor="#FF3B30"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <ImageButton
+                android:id="@+id/btnIosCompose"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_alignParentEnd="true"
+                android:layout_centerVertical="true"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="New Message"
+                android:src="@android:drawable/ic_menu_edit"
+                app:tint="#007AFF" />
+        </RelativeLayout>
+
+        <!-- Collapsible iOS Large Bold Title -->
         <com.google.android.material.appbar.CollapsingToolbarLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             app:layout_scrollFlags="scroll|exitUntilCollapsed|snap">
 
-            <LinearLayout
-                android:layout_width="match_parent"
+            <TextView
+                android:id="@+id/tvLargeTitle"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingTop="44dp">
-
-                <!-- iOS Large Bold Title (Collapses smoothly when scrolling) -->
-                <TextView
-                    android:id="@+id/tvLargeTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:paddingHorizontal="16dp"
-                    android:paddingBottom="6dp"
-                    android:text="Messages"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="32sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- Pinned iOS Top Action Bar -->
-            <RelativeLayout
-                android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:background="?attr/colorSurface"
                 android:paddingHorizontal="16dp"
-                app:layout_collapseMode="pin">
-
-                <TextView
-                    android:id="@+id/btnIosSettings"
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:layout_alignParentStart="true"
-                    android:gravity="center_vertical"
-                    android:text="Settings"
-                    android:textColor="#007AFF"
-                    android:textSize="16sp" />
-
-                <!-- Centered Collapsed Title (Appears as Large Title scrolls up) -->
-                <TextView
-                    android:id="@+id/tvCollapsedTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:layout_centerInParent="true"
-                    android:alpha="0"
-                    android:gravity="center"
-                    android:text="Messages"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="17sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/btnSetDefault"
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:layout_centerInParent="true"
-                    android:background="?attr/colorSurface"
-                    android:gravity="center"
-                    android:paddingHorizontal="8dp"
-                    android:text="Set Default SMS"
-                    android:textColor="#FF3B30"
-                    android:textSize="14sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
-
-                <ImageButton
-                    android:id="@+id/btnIosCompose"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:layout_alignParentEnd="true"
-                    android:layout_centerVertical="true"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="New Message"
-                    android:src="@android:drawable/ic_menu_edit"
-                    app:tint="#007AFF" />
-            </RelativeLayout>
+                android:paddingBottom="6dp"
+                android:text="Messages"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="32sp"
+                android:textStyle="bold" />
         </com.google.android.material.appbar.CollapsingToolbarLayout>
 
         <!-- iOS Rounded Search Field -->
