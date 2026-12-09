@@ -21,6 +21,8 @@ import android.telephony.SmsManager;
 import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
 import android.text.InputType;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -37,12 +39,15 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.smartsms.pro.R;
 import com.smartsms.pro.adapter.ChatAdapter;
 import com.smartsms.pro.model.SmsItem;
+import com.smartsms.pro.parser.SmartAiReplyEngine;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.OutputStream;
@@ -50,7 +55,6 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -95,6 +99,7 @@ public class ChatActivity extends AppCompatActivity {
                                 tvChatTitle.setText(displayName + " ›");
                                 tvChatAvatar.setText(displayName.substring(0, 1).toUpperCase());
                                 loadChatHistory();
+                                refreshAiSmartReplies();
                             }
                         }
                     } catch (Exception e) {
@@ -103,7 +108,6 @@ public class ChatActivity extends AppCompatActivity {
                 }
             });
 
-    // Gallery Wallpaper Picker (No extra storage permission needed)
     private final ActivityResultLauncher<String[]> wallpaperPickerLauncher =
             registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
                 if (uri != null) {
@@ -149,6 +153,7 @@ public class ChatActivity extends AppCompatActivity {
         }
 
         applyChatWallpaper();
+        updateSendButtonColor();
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -165,11 +170,6 @@ public class ChatActivity extends AppCompatActivity {
         plusBg.setShape(GradientDrawable.OVAL);
         plusBg.setColor(Color.parseColor("#268E8E93"));
         btnIosPlusMenu.setBackground(plusBg);
-
-        GradientDrawable sendBg = new GradientDrawable();
-        sendBg.setShape(GradientDrawable.OVAL);
-        sendBg.setColor(Color.parseColor("#34C759"));
-        btnSendSms.setBackground(sendBg);
 
         findViewById(R.id.btnBack).setOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());
 
@@ -191,36 +191,13 @@ public class ChatActivity extends AppCompatActivity {
             }
         });
 
-        findViewById(R.id.layoutCenterContact).setOnClickListener(v -> {
-            PopupMenu popup = new PopupMenu(this, v);
-            popup.getMenu().add("Change Chat Background");
-            popup.getMenu().add("Save Latest SMS to User ID (Web)");
-            popup.getMenu().add("Copy Number (" + (targetAddress != null ? targetAddress : "") + ")");
-            popup.getMenu().add("Call");
-            popup.setOnMenuItemClickListener(item -> {
-                String title = item.getTitle().toString();
-                if ("Change Chat Background".equals(title)) {
-                    showWallpaperChooserDialog();
-                } else if (title.startsWith("Save Latest") && !smsList.isEmpty()) {
-                    chatAdapter.getSelectedIds().add(smsList.get(smsList.size() - 1).id);
-                    promptUsernameAndBackup();
-                } else if (title.startsWith("Copy Number") && targetAddress != null) {
-                    ClipboardManager cb = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (cb != null) {
-                        cb.setPrimaryClip(ClipData.newPlainText("Number", targetAddress));
-                        Toast.makeText(this, "Number copied", Toast.LENGTH_SHORT).show();
-                    }
-                } else if (targetAddress != null) {
-                    startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + targetAddress)));
-                }
-                return true;
-            });
-            popup.show();
-        });
+        // Tapping Center Contact Header opens iOS Contact Poster Bottom Sheet
+        findViewById(R.id.layoutCenterContact).setOnClickListener(v -> showIosContactPosterSheet());
 
         btnIosPlusMenu.setOnClickListener(v -> {
             PopupMenu popup = new PopupMenu(this, v);
             popup.getMenu().add("Change Chat Background");
+            popup.getMenu().add("Toggle iMessage Blue / SMS Green");
             popup.getMenu().add("Switch SIM Card");
             popup.getMenu().add("Pick Contact from Phonebook");
             popup.getMenu().add("Save Payment SMS to User ID");
@@ -228,6 +205,13 @@ public class ChatActivity extends AppCompatActivity {
                 String t = item.getTitle().toString();
                 if ("Change Chat Background".equals(t)) {
                     showWallpaperChooserDialog();
+                } else if (t.startsWith("Toggle iMessage")) {
+                    SharedPreferences prefs = getSharedPreferences("smartsms_prefs", MODE_PRIVATE);
+                    boolean next = !prefs.getBoolean("ios_blue_theme", false);
+                    prefs.edit().putBoolean("ios_blue_theme", next).apply();
+                    updateSendButtonColor();
+                    chatAdapter.notifyDataSetChanged();
+                    Toast.makeText(this, next ? "iMessage Blue Theme" : "SMS Green Theme", Toast.LENGTH_SHORT).show();
                 } else if ("Switch SIM Card".equals(t)) {
                     if (activeSims.size() > 1) {
                         currentSimIndex = (currentSimIndex + 1) % activeSims.size();
@@ -272,26 +256,149 @@ public class ChatActivity extends AppCompatActivity {
         lm.setStackFromEnd(true);
         rvMessages.setLayoutManager(lm);
 
-        chatAdapter = new ChatAdapter(this, smsList, count -> {
-            if (count > 0) {
-                layoutNormalHeader.setVisibility(View.GONE);
-                layoutSelectionHeader.setVisibility(View.VISIBLE);
-                tvSelectedCount.setText(count + " Selected");
-            } else {
-                layoutSelectionHeader.setVisibility(View.GONE);
-                layoutNormalHeader.setVisibility(View.VISIBLE);
+        chatAdapter = new ChatAdapter(this, smsList, new ChatAdapter.OnMessageActionListener() {
+            @Override
+            public void onSelectionChanged(int count) {
+                if (count > 0) {
+                    layoutNormalHeader.setVisibility(View.GONE);
+                    layoutSelectionHeader.setVisibility(View.VISIBLE);
+                    tvSelectedCount.setText(count + " Selected");
+                } else {
+                    layoutSelectionHeader.setVisibility(View.GONE);
+                    layoutNormalHeader.setVisibility(View.VISIBLE);
+                }
+            }
+
+            @Override
+            public void onSavePaymentSingle(SmsItem item) {
+                chatAdapter.getSelectedIds().clear();
+                chatAdapter.getSelectedIds().add(item.id);
+                promptUsernameAndBackup();
+            }
+
+            @Override
+            public void onDeleteMessage(SmsItem item, int position) {
+                try {
+                    getContentResolver().delete(Uri.parse("content://sms/" + item.id), null, null);
+                    smsList.remove(position);
+                    chatAdapter.notifyItemRemoved(position);
+                    Toast.makeText(ChatActivity.this, "Message deleted", Toast.LENGTH_SHORT).show();
+                } catch (Exception e) {
+                    Toast.makeText(ChatActivity.this, "Delete failed", Toast.LENGTH_SHORT).show();
+                }
             }
         });
         rvMessages.setAdapter(chatAdapter);
 
         setupDualSim();
-        btnSendSms.setOnClickListener(v -> sendMessage());
+        btnSendSms.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            sendMessage();
+        });
 
         if (targetAddress != null && !targetAddress.isEmpty()) {
             markThreadAsRead(targetAddress);
             loadChatHistory();
         }
-        setupSmartReplies();
+        refreshAiSmartReplies();
+    }
+
+    private void updateSendButtonColor() {
+        SharedPreferences prefs = getSharedPreferences("smartsms_prefs", MODE_PRIVATE);
+        boolean useBlue = prefs.getBoolean("ios_blue_theme", false);
+        GradientDrawable sendBg = new GradientDrawable();
+        sendBg.setShape(GradientDrawable.OVAL);
+        sendBg.setColor(useBlue ? Color.parseColor("#007AFF") : Color.parseColor("#34C759"));
+        btnSendSms.setBackground(sendBg);
+    }
+
+    // iOS Contact Poster Bottom Sheet Card
+    private void showIosContactPosterSheet() {
+        BottomSheetDialog sheet = new BottomSheetDialog(this);
+        float density = getResources().getDisplayMetrics().density;
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding((int) (24 * density), (int) (24 * density), (int) (24 * density), (int) (28 * density));
+
+        String title = (displayName != null && !displayName.isEmpty()) ? displayName : (targetAddress != null ? targetAddress : "Contact");
+
+        TextView tvBigAvatar = new TextView(this);
+        tvBigAvatar.setText(title.substring(0, 1).toUpperCase());
+        tvBigAvatar.setTextColor(Color.WHITE);
+        tvBigAvatar.setTextSize(32f);
+        tvBigAvatar.setGravity(Gravity.CENTER);
+        GradientDrawable bigCircle = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#0A84FF"), Color.parseColor("#5856D6")}
+        );
+        bigCircle.setShape(GradientDrawable.OVAL);
+        tvBigAvatar.setBackground(bigCircle);
+        root.addView(tvBigAvatar, new LinearLayout.LayoutParams((int) (78 * density), (int) (78 * density)));
+
+        TextView tvName = new TextView(this);
+        tvName.setText(title);
+        tvName.setTextSize(22f);
+        tvName.setPadding(0, (int) (12 * density), 0, (int) (2 * density));
+        root.addView(tvName);
+
+        TextView tvNum = new TextView(this);
+        tvNum.setText(targetAddress != null ? targetAddress : "");
+        tvNum.setTextColor(Color.GRAY);
+        tvNum.setTextSize(14f);
+        tvNum.setPadding(0, 0, 0, (int) (18 * density));
+        root.addView(tvNum);
+
+        MaterialButton btnCall = new MaterialButton(this);
+        btnCall.setText("📞 Call " + (targetAddress != null ? targetAddress : ""));
+        btnCall.setOnClickListener(v -> {
+            sheet.dismiss();
+            if (targetAddress != null) {
+                startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + targetAddress)));
+            }
+        });
+        root.addView(btnCall, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        MaterialButton btnSavePay = new MaterialButton(this);
+        btnSavePay.setText("💳 Save Latest SMS to User ID (Web)");
+        btnSavePay.setOnClickListener(v -> {
+            sheet.dismiss();
+            if (!smsList.isEmpty()) {
+                chatAdapter.getSelectedIds().add(smsList.get(smsList.size() - 1).id);
+                promptUsernameAndBackup();
+            }
+        });
+        root.addView(btnSavePay, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        MaterialButton btnBg = new MaterialButton(this);
+        btnBg.setText("🖼️ Change Chat Wallpaper");
+        btnBg.setOnClickListener(v -> {
+            sheet.dismiss();
+            showWallpaperChooserDialog();
+        });
+        root.addView(btnBg, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        sheet.setContentView(root);
+        sheet.show();
+    }
+
+    // Google ML Kit + Sinhala/Singlish Offline AI Smart Reply Generator
+    private void refreshAiSmartReplies() {
+        SmartAiReplyEngine.generateReplies(smsList, suggestions -> {
+            chipGroupReplies.removeAllViews();
+            for (String text : suggestions) {
+                Chip chip = new Chip(this);
+                chip.setText("✨ " + text);
+                chip.setChipCornerRadius(40f);
+                chip.setOnClickListener(v -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                    etMessageInput.setText(text);
+                    sendMessage();
+                });
+                chipGroupReplies.addView(chip);
+            }
+        });
     }
 
     public void showWallpaperChooserDialog() {
@@ -521,27 +628,6 @@ public class ChatActivity extends AppCompatActivity {
         }).start();
     }
 
-    private void setupSmartReplies() {
-        chipGroupReplies.removeAllViews();
-        List<String> suggestions = new ArrayList<>(Arrays.asList("Done", "Okay", "Thanks", "Call me"));
-        if (!smsList.isEmpty()) {
-            String last = smsList.get(smsList.size() - 1).body.toLowerCase();
-            if (last.contains("activate") || last.contains("paid") || last.contains("payment")) {
-                suggestions.add(0, "Activated ✅");
-            }
-        }
-        for (String text : suggestions) {
-            Chip chip = new Chip(this);
-            chip.setText(text);
-            chip.setChipCornerRadius(40f);
-            chip.setOnClickListener(v -> {
-                etMessageInput.setText(text);
-                sendMessage();
-            });
-            chipGroupReplies.addView(chip);
-        }
-    }
-
     private void setupDualSim() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
             SubscriptionManager sm = getSystemService(SubscriptionManager.class);
@@ -628,6 +714,7 @@ public class ChatActivity extends AppCompatActivity {
             layoutRecipientRow.setVisibility(View.GONE);
             etMessageInput.setText("");
             loadChatHistory();
+            refreshAiSmartReplies();
 
         } catch (Exception e) {
             Toast.makeText(this, "Failed: " + e.getMessage(), Toast.LENGTH_SHORT).show();
