@@ -49,6 +49,7 @@ import com.smartsms.pro.adapter.CallLogAdapter;
 import com.smartsms.pro.adapter.ConversationAdapter;
 import com.smartsms.pro.backup.SmsBackupRestoreManager;
 import com.smartsms.pro.model.Conversation;
+import com.smartsms.pro.parser.SmartAiAssistant;
 import com.smartsms.pro.parser.SmartSmsEngine;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -74,7 +75,8 @@ public class MainActivity extends AppCompatActivity {
     private RecyclerView rvMainList;
     private SwipeRefreshLayout swipeRefresh;
     private TextView btnSetDefault, tvLargeTitle, tvCollapsedTitle, tvTotalCredit, tvTotalDebit;
-    private MaterialCardView cardFinanceSummary;
+    private TextView tvAiAnswerTitle, tvAiAnswerBody;
+    private MaterialCardView cardFinanceSummary, cardAiAnswer;
     private View scrollFilterPills;
     private EditText etSearch;
     private BottomNavigationView bottomNav;
@@ -83,6 +85,7 @@ public class MainActivity extends AppCompatActivity {
     private int currentTab = 0; // 0 = Messages, 1 = Calls, 2 = Banking
     private String selectedPill = "All";
     private String searchQuery = "";
+    private String aiBankFilter = "";
 
     private final ActivityResultLauncher<String[]> permissionLauncher =
             registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> refreshCurrentTab());
@@ -118,6 +121,9 @@ public class MainActivity extends AppCompatActivity {
         tvLargeTitle = findViewById(R.id.tvLargeTitle);
         tvCollapsedTitle = findViewById(R.id.tvCollapsedTitle);
         cardFinanceSummary = findViewById(R.id.cardFinanceSummary);
+        cardAiAnswer = findViewById(R.id.cardAiAnswer);
+        tvAiAnswerTitle = findViewById(R.id.tvAiAnswerTitle);
+        tvAiAnswerBody = findViewById(R.id.tvAiAnswerBody);
         scrollFilterPills = findViewById(R.id.scrollFilterPills);
         tvTotalCredit = findViewById(R.id.tvTotalCredit);
         tvTotalDebit = findViewById(R.id.tvTotalDebit);
@@ -125,7 +131,6 @@ public class MainActivity extends AppCompatActivity {
         ChipGroup chipGroupFilters = findViewById(R.id.chipGroupFilters);
         bottomNav = findViewById(R.id.bottomNav);
 
-        // Smooth iOS Large Title Collapse Animation on Scroll
         appBarMain.addOnOffsetChangedListener((appBarLayout, verticalOffset) -> {
             int totalScrollRange = appBarLayout.getTotalScrollRange();
             if (totalScrollRange == 0) return;
@@ -137,8 +142,11 @@ public class MainActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (!searchQuery.isEmpty()) {
+                if (cardAiAnswer.getVisibility() == View.VISIBLE || !searchQuery.isEmpty()) {
                     etSearch.setText("");
+                    cardAiAnswer.setVisibility(View.GONE);
+                    aiBankFilter = "";
+                    applyFilters();
                 } else if (currentTab != 0) {
                     bottomNav.setSelectedItemId(0);
                 } else {
@@ -147,6 +155,15 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         });
+
+        findViewById(R.id.btnCloseAiCard).setOnClickListener(v -> {
+            cardAiAnswer.setVisibility(View.GONE);
+            aiBankFilter = "";
+            etSearch.setText("");
+            applyFilters();
+        });
+
+        findViewById(R.id.btnAskAiPresets).setOnClickListener(v -> showAiPresetsDialog());
 
         findViewById(R.id.btnIosSettings).setOnClickListener(v -> showWebSettingsDialog());
         findViewById(R.id.btnIosCompose).setOnClickListener(v -> {
@@ -205,6 +222,7 @@ public class MainActivity extends AppCompatActivity {
             if (checkedIds.contains(R.id.chipPersonal)) selectedPill = "PERSONAL";
             else if (checkedIds.contains(R.id.chipOtp)) selectedPill = "OTP";
             else if (checkedIds.contains(R.id.chipPromo)) selectedPill = "PROMO";
+            else if (checkedIds.contains(R.id.chipScam)) selectedPill = "SCAM";
             else selectedPill = "All";
             applyFilters();
         });
@@ -212,13 +230,41 @@ public class MainActivity extends AppCompatActivity {
         etSearch.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                searchQuery = s.toString().trim().toLowerCase();
+                String raw = s.toString().trim();
+                SmartAiAssistant.AiQueryAnswer aiAns = SmartAiAssistant.askInboxAi(MainActivity.this, raw);
+                if (aiAns.isAiQuery) {
+                    cardAiAnswer.setVisibility(View.VISIBLE);
+                    tvAiAnswerTitle.setText(aiAns.title);
+                    tvAiAnswerBody.setText(aiAns.answer);
+                    aiBankFilter = aiAns.filterKeyword.toLowerCase(Locale.US);
+                    searchQuery = "";
+                } else {
+                    cardAiAnswer.setVisibility(View.GONE);
+                    aiBankFilter = "";
+                    searchQuery = raw.toLowerCase(Locale.US);
+                }
                 applyFilters();
             }
             @Override public void afterTextChanged(Editable s) {}
         });
 
         checkPermissionsAndLoad();
+    }
+
+    private void showAiPresetsDialog() {
+        String[] presets = {
+                "This month bank income (මේ මාසේ ආපු ගාණ)",
+                "This month spent (මේ මාසේ වියදම්)",
+                "Today bank summary (අද බැංකු විස්තර)",
+                "ComBank total this month",
+                "BOC total this month",
+                "Today OTP summary"
+        };
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("✨ Ask Offline AI")
+                .setItems(presets, (d, which) -> etSearch.setText(presets[which]))
+                .setNegativeButton("Close", null)
+                .show();
     }
 
     private void openChatSmoothly(Intent intent) {
@@ -738,6 +784,8 @@ public class MainActivity extends AppCompatActivity {
                         resolveContactInfo(c);
 
                         SmartSmsEngine.analyzeConversation(c);
+                        SmartAiAssistant.enhanceConversationWithAi(c);
+
                         if ("BANKING".equals(c.category) && c.bankAmount > 0) {
                             if (c.isCredit) totalCredit += c.bankAmount;
                             else totalDebit += c.bankAmount;
@@ -802,9 +850,16 @@ public class MainActivity extends AppCompatActivity {
         filteredConversations.clear();
         for (Conversation c : allConversations) {
             boolean matchesTab;
-            if (currentTab == 2) {
+            if (!aiBankFilter.isEmpty()) {
+                matchesTab = "BANKING".equalsIgnoreCase(c.category)
+                        && c.address != null && c.address.toLowerCase(Locale.US).contains(aiBankFilter);
+            } else if (currentTab == 2) {
                 matchesTab = "BANKING".equalsIgnoreCase(c.category);
+            } else if ("SCAM".equalsIgnoreCase(selectedPill)) {
+                matchesTab = "SCAM".equalsIgnoreCase(c.category);
             } else {
+                // Hide SCAM messages from main inbox unless SCAM pill is selected
+                if ("SCAM".equalsIgnoreCase(c.category)) continue;
                 matchesTab = "All".equalsIgnoreCase(selectedPill) || selectedPill.equalsIgnoreCase(c.category);
             }
 
